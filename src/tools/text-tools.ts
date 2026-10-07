@@ -1,10 +1,8 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { colorSchema, parseColor, type RGBAInput } from '../utils/color.ts';
-import { formatErrorResponse } from '../utils/errors.ts';
+import { ErrorCode, formatErrorResponse } from '../utils/errors.ts';
 import { sendCommand } from '../utils/ws-bridge.ts';
-
-// Custom registration for pilot_set_text (multi-dispatch tool)
 
 const setTextSchema = z.object({
   nodeId: z.union([z.string(), z.array(z.string())]).describe('Target text node ID(s)'),
@@ -27,7 +25,6 @@ const setTextSchema = z.object({
     .describe('Text case'),
   paragraphIndent: z.number().min(0).optional().describe('Paragraph indent (px)'),
   paragraphSpacing: z.number().min(0).optional().describe('Paragraph spacing (px)'),
-  fields: z.array(z.string()).optional().describe('Fields to return'),
 });
 
 interface TextCommand {
@@ -107,18 +104,18 @@ async function executeTextCommands(
   const errors: string[] = [];
 
   for (const cmd of textCommands) {
-    if (cmd.condition(params)) {
-      try {
-        const cmdParams = cmd.buildParams(nodeId, params);
-        const result = await sendCommand(cmd.command, cmdParams);
-        if (result.success) {
-          results.push({ command: cmd.command, ...(result.result as object) });
-        } else {
-          errors.push(`${cmd.command}: ${result.error}`);
-        }
-      } catch (err) {
-        errors.push(`${cmd.command}: ${(err as Error).message}`);
+    if (!cmd.condition(params)) continue;
+
+    try {
+      const cmdParams = cmd.buildParams(nodeId, params);
+      const result = await sendCommand(cmd.command, cmdParams);
+      if (result.success) {
+        results.push({ command: cmd.command, ...(result.result as object) });
+      } else {
+        errors.push(`${cmd.command}: ${result.error}`);
       }
+    } catch (err) {
+      errors.push(`${cmd.command}: ${(err as Error).message}`);
     }
   }
 
@@ -126,19 +123,30 @@ async function executeTextCommands(
 }
 
 export function registerTextTools(server: McpServer): void {
-  const extendedShape = { ...setTextSchema.shape } as Record<string, z.ZodTypeAny>;
-  extendedShape.fields = z.array(z.string()).optional().describe('Fields to return');
-
   server.registerTool(
     'pilot_set_text',
     {
-      description: 'Set text properties (content/font/color/spacing/align) [WRITE] [BATCH]',
-      inputSchema: extendedShape as Record<string, z.ZodTypeAny>,
+      description:
+        'Edit text: content, font family/size/weight, color, line height, letter spacing, alignment, case, and decoration [WRITE] [BATCH]',
+      inputSchema: setTextSchema.shape,
     },
     async (params) => {
-      const { fields, ...restParams } = params as Record<string, unknown> & { fields?: string[] };
+      const restParams = params as Record<string, unknown>;
       const nodeIdValue = restParams.nodeId;
       const nodeIds = Array.isArray(nodeIdValue) ? (nodeIdValue as string[]) : [nodeIdValue as string];
+
+      // Empty batches are parameter errors.
+      if (nodeIds.length === 0) {
+        return {
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify({ error: true, code: ErrorCode.INVALID_PARAMS, message: 'nodeId array is empty.' }),
+            },
+          ],
+          isError: true,
+        };
+      }
 
       try {
         const allResults: unknown[] = [];
@@ -150,19 +158,16 @@ export function registerTextTools(server: McpServer): void {
           allErrors.push(...errors);
         }
 
-        const responseData =
-          nodeIds.length === 1
+        const responseData = {
+          success: allErrors.length === 0,
+          results: allResults,
+          errors: allErrors.length > 0 ? allErrors : undefined,
+          ...(nodeIds.length > 1
             ? {
-                success: allErrors.length === 0,
-                results: allResults,
-                errors: allErrors.length > 0 ? allErrors : undefined,
-              }
-            : {
-                success: allErrors.length === 0,
-                results: allResults,
-                errors: allErrors.length > 0 ? allErrors : undefined,
                 count: { total: nodeIds.length, success: nodeIds.length - allErrors.length, failed: allErrors.length },
-              };
+              }
+            : {}),
+        };
 
         return {
           content: [{ type: 'text', text: JSON.stringify(responseData) }],

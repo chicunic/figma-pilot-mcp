@@ -1,22 +1,20 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 
-/**
- * Register all prompts with the MCP server
- * Prompts provide reusable templates for common Figma design tasks
- */
 export function registerPrompts(server: McpServer): void {
-  // Quick Start Guide
-  server.registerPrompt('quick_start', { description: 'Get started with Figma Pilot MCP' }, () => ({
-    messages: [
-      {
-        role: 'assistant',
-        content: {
-          type: 'text',
-          text: `# Figma Pilot MCP - Quick Start
+  function registerPrompt(name: string, description: string, text: string): void {
+    server.registerPrompt(name, { description }, () => ({
+      messages: [{ role: 'assistant', content: { type: 'text', text } }],
+    }));
+  }
+
+  registerPrompt(
+    'quick_start',
+    'Get started with Figma Pilot MCP',
+    `# Figma Pilot MCP - Quick Start
 
 ## Step 1: Connect to Figma
 1. Open a Figma file in Figma Desktop
-2. Run the Figma Pilot plugin (Plugins → Development → Figma Pilot MCP)
+2. Run the Figma Pilot plugin (Plugins → Development → Figma Pilot)
 3. Copy the channel name from the plugin UI
 4. Use \`pilot_connect\` with the channel name
 
@@ -33,16 +31,16 @@ pilot_find_nodes({ type: "FRAME" })  // Find all frames
 
 ## Step 3: Create Elements
 \`\`\`
-pilot_create_frame({ name: "Card", width: 300, height: 200 })
+pilot_create_shape({ type: "FRAME", name: "Card", width: 300, height: 200 })
 pilot_create_text({ characters: "Hello", x: 10, y: 10 })
-pilot_create_rectangle({ width: 100, height: 50 })
+pilot_create_shape({ type: "RECTANGLE", width: 100, height: 50 })
 \`\`\`
 
 ## Step 4: Modify Elements
 \`\`\`
 pilot_set_fill({ nodeId: "1:23", color: "#FF5500" })
 pilot_set_auto_layout({ nodeId: "1:23", mode: "VERTICAL" })
-pilot_set_layout_sizing({ nodeId: "1:24", horizontal: "FILL" })
+pilot_set_layout_child({ nodeId: "1:24", horizontalSizing: "FILL" })
 \`\`\`
 
 ## Pro Tips
@@ -50,44 +48,40 @@ pilot_set_layout_sizing({ nodeId: "1:24", horizontal: "FILL" })
 - Reference previous results with \`$0.id\`, \`$1.id\`, etc.
 - Use \`pilot_create_node_tree\` to create complex nested structures in one call
 - Most modification tools support batch operations`,
-        },
-      },
-    ],
-  }));
+  );
 
-  // Design System Setup
-  server.registerPrompt('design_system', { description: 'Create a basic design system structure' }, () => ({
-    messages: [
-      {
-        role: 'assistant',
-        content: {
-          type: 'text',
-          text: `# Design System Setup Guide
+  registerPrompt(
+    'design_system',
+    'Create a basic design system structure',
+    `# Design System Setup Guide
 
 ## 1. Color Styles
 Create reusable color styles for consistency:
 
+All style types use \`pilot_create_style\`, selected via \`styleType\`.
+
 \`\`\`
 // Primary colors
-pilot_create_paint_style({ name: "Primary/500", color: { r: 0.2, g: 0.4, b: 1, a: 1 } })
-pilot_create_paint_style({ name: "Primary/100", color: { r: 0.9, g: 0.95, b: 1, a: 1 } })
+pilot_create_style({ styleType: "PAINT", name: "Primary/500", color: { r: 0.2, g: 0.4, b: 1, a: 1 } })
+pilot_create_style({ styleType: "PAINT", name: "Primary/100", color: { r: 0.9, g: 0.95, b: 1, a: 1 } })
 
 // Neutral colors
-pilot_create_paint_style({ name: "Neutral/900", color: { r: 0.1, g: 0.1, b: 0.1, a: 1 } })
-pilot_create_paint_style({ name: "Neutral/100", color: { r: 0.96, g: 0.96, b: 0.96, a: 1 } })
+pilot_create_style({ styleType: "PAINT", name: "Neutral/900", color: { r: 0.1, g: 0.1, b: 0.1, a: 1 } })
+pilot_create_style({ styleType: "PAINT", name: "Neutral/100", color: { r: 0.96, g: 0.96, b: 0.96, a: 1 } })
 \`\`\`
 
 ## 2. Text Styles
 \`\`\`
-pilot_create_text_style({ name: "Heading/H1", fontFamily: "Inter", fontStyle: "Bold", fontSize: 32 })
-pilot_create_text_style({ name: "Heading/H2", fontFamily: "Inter", fontStyle: "SemiBold", fontSize: 24 })
-pilot_create_text_style({ name: "Body/Regular", fontFamily: "Inter", fontStyle: "Regular", fontSize: 16 })
-pilot_create_text_style({ name: "Body/Small", fontFamily: "Inter", fontStyle: "Regular", fontSize: 14 })
+pilot_create_style({ styleType: "TEXT", name: "Heading/H1", fontFamily: "Inter", fontStyle: "Bold", fontSize: 32 })
+pilot_create_style({ styleType: "TEXT", name: "Heading/H2", fontFamily: "Inter", fontStyle: "SemiBold", fontSize: 24 })
+pilot_create_style({ styleType: "TEXT", name: "Body/Regular", fontFamily: "Inter", fontStyle: "Regular", fontSize: 16 })
+pilot_create_style({ styleType: "TEXT", name: "Body/Small", fontFamily: "Inter", fontStyle: "Regular", fontSize: 14 })
 \`\`\`
 
 ## 3. Effect Styles
 \`\`\`
-pilot_create_effect_style({
+pilot_create_style({
+  styleType: "EFFECT",
   name: "Shadow/Small",
   effects: [{ type: "DROP_SHADOW", color: { r: 0, g: 0, b: 0, a: 0.1 }, offset: { x: 0, y: 2 }, radius: 4 }]
 })
@@ -97,19 +91,12 @@ pilot_create_effect_style({
 - Create base components first
 - Use variants for different states
 - Name with clear hierarchy: "Button/Primary/Default"`,
-        },
-      },
-    ],
-  }));
+  );
 
-  // Auto Layout Guide
-  server.registerPrompt('auto_layout', { description: 'Master Auto Layout in Figma' }, () => ({
-    messages: [
-      {
-        role: 'assistant',
-        content: {
-          type: 'text',
-          text: `# Auto Layout Mastery
+  registerPrompt(
+    'auto_layout',
+    'Master Auto Layout in Figma',
+    `# Auto Layout Mastery
 
 ## Basic Setup
 \`\`\`
@@ -129,26 +116,31 @@ pilot_set_auto_layout({
 - \`primaryAxisSizingMode: "AUTO"\` → Hug contents
 - \`primaryAxisSizingMode: "FIXED"\` → Fixed size
 
-### Child Sizing
-\`\`\`
-// Make child fill available space
-pilot_set_layout_sizing({ nodeId: "1:24", horizontal: "FILL" })
+### Child Properties
 
-// Make child hug its content
-pilot_set_layout_sizing({ nodeId: "1:24", vertical: "HUG" })
+\`pilot_set_layout_child\` handles sizing, min/max, align, and positioning.
 
-// Fixed size
-pilot_set_layout_sizing({ nodeId: "1:24", horizontal: "FIXED" })
+**One group per call.** Mixing groups is rejected rather than silently ignored:
+
+\`\`\`
+// Sizing
+pilot_set_layout_child({ nodeId: "1:24", horizontalSizing: "FILL" })
+pilot_set_layout_child({ nodeId: "1:24", verticalSizing: "HUG" })
+
+// Min/max constraints
+pilot_set_layout_child({ nodeId: "1:24", minWidth: 100, maxWidth: 400, minHeight: 50 })
+
+// Align
+pilot_set_layout_child({ nodeId: "1:24", layoutAlign: "STRETCH" })
+
+// Absolute positioning within auto layout
+pilot_set_layout_child({ nodeId: "1:25", positioning: "ABSOLUTE" })
 \`\`\`
 
-## Min/Max Constraints
 \`\`\`
-pilot_set_min_max_size({
-  nodeId: "1:24",
-  minWidth: 100,
-  maxWidth: 400,
-  minHeight: 50
-})
+// ❌ Rejected — sizing and positioning are different groups
+pilot_set_layout_child({ nodeId: "1:24", horizontalSizing: "FILL", positioning: "ABSOLUTE" })
+// → Ambiguous parameters: positioning and sizing cannot be combined in one call.
 \`\`\`
 
 ## Wrap Mode
@@ -158,28 +150,13 @@ pilot_set_layout_wrap({
   wrap: "WRAP",
   counterAxisSpacing: 8
 })
-\`\`\`
-
-## Absolute Positioning (within Auto Layout)
-\`\`\`
-pilot_set_layout_positioning({
-  nodeId: "1:25",
-  positioning: "ABSOLUTE"
-})
 \`\`\``,
-        },
-      },
-    ],
-  }));
+  );
 
-  // Component Workflow
-  server.registerPrompt('component_workflow', { description: 'Best practices for working with components' }, () => ({
-    messages: [
-      {
-        role: 'assistant',
-        content: {
-          type: 'text',
-          text: `# Component Workflow
+  registerPrompt(
+    'component_workflow',
+    'Best practices for working with components',
+    `# Component Workflow
 
 ## Creating Components
 
@@ -243,19 +220,12 @@ pilot_get_local_components()
 pilot_find_nodes({ type: "COMPONENT" })
 pilot_find_nodes({ type: "INSTANCE", name: "Button*" })
 \`\`\``,
-        },
-      },
-    ],
-  }));
+  );
 
-  // Batch Operations Guide
-  server.registerPrompt('batch_operations', { description: 'Efficient batch operations for bulk changes' }, () => ({
-    messages: [
-      {
-        role: 'assistant',
-        content: {
-          type: 'text',
-          text: `# Batch Operations
+  registerPrompt(
+    'batch_operations',
+    'Efficient batch operations for bulk changes',
+    `# Batch Operations
 
 ## Using pilot_batch
 Execute multiple commands with result references:
@@ -289,15 +259,18 @@ Execute multiple commands with result references:
 - \`$2.name\` → Name from third command's result
 
 ## Batch-Enabled Tools
-These tools support batch mode directly:
-- \`pilot_set_fill\`
-- \`pilot_set_stroke\`
-- \`pilot_resize_node\`
-- \`pilot_set_opacity\`
-- \`pilot_set_visible\`
-- \`pilot_delete_node\`
-- \`pilot_set_layout_sizing\`
-- And many more...
+
+These 18 tools accept an array of node IDs directly — often simpler than \`pilot_batch\`:
+
+\`pilot_set_fill\` \`pilot_set_stroke\` \`pilot_set_corners\` \`pilot_set_effect\`
+\`pilot_set_opacity\` \`pilot_set_rotation\` \`pilot_set_blend_mode\` \`pilot_set_visible\`
+\`pilot_set_locked\` \`pilot_set_clips_content\` \`pilot_set_image_filters\`
+\`pilot_set_auto_layout\` \`pilot_set_constraints\` \`pilot_set_layout_child\`
+\`pilot_set_overflow\` \`pilot_set_text\` \`pilot_resize_node\` \`pilot_delete_node\`
+
+\`\`\`
+pilot_set_fill({ nodeId: ["1:10", "1:11", "1:12"], color: "#3366FF" })
+\`\`\`
 
 ## Example: Style Multiple Nodes
 \`\`\`json
@@ -309,19 +282,12 @@ These tools support batch mode directly:
   ]
 }
 \`\`\``,
-        },
-      },
-    ],
-  }));
+  );
 
-  // Prototyping Guide
-  server.registerPrompt('prototyping', { description: 'Add prototype interactions and flows' }, () => ({
-    messages: [
-      {
-        role: 'assistant',
-        content: {
-          type: 'text',
-          text: `# Prototyping with Figma Pilot
+  registerPrompt(
+    'prototyping',
+    'Add prototype interactions and flows',
+    `# Prototyping with Figma Pilot
 
 ## Reading Existing Interactions
 \`\`\`
@@ -377,19 +343,12 @@ pilot_set_overflow({
   direction: "VERTICAL"  // NONE, HORIZONTAL, VERTICAL, BOTH
 })
 \`\`\``,
-        },
-      },
-    ],
-  }));
+  );
 
-  // Variables Guide
-  server.registerPrompt('variables', { description: 'Work with Figma Variables for design tokens' }, () => ({
-    messages: [
-      {
-        role: 'assistant',
-        content: {
-          type: 'text',
-          text: `# Figma Variables Guide
+  registerPrompt(
+    'variables',
+    'Work with Figma Variables for design tokens',
+    `# Figma Variables Guide
 
 ## Reading Variables
 
@@ -442,9 +401,12 @@ pilot_create_variable_alias({ variableId: "VariableID:1:0" })
 
 ## Binding Variables
 
+One tool handles every binding target — select it with \`target\`:
+
 ### Bind to Fill
 \`\`\`
-pilot_set_bound_variable_for_paint({
+pilot_bind_variable({
+  target: "PAINT",
   nodeId: "1:23",
   variableId: "VariableID:1:0",
   fillIndex: 0
@@ -453,7 +415,8 @@ pilot_set_bound_variable_for_paint({
 
 ### Bind to Node Property
 \`\`\`
-pilot_set_bound_variable({
+pilot_bind_variable({
+  target: "PROPERTY",
   nodeId: "1:23",
   field: "opacity",  // opacity, visible, etc.
   variableId: "VariableID:1:0"
@@ -462,7 +425,8 @@ pilot_set_bound_variable({
 
 ### Bind to Effect
 \`\`\`
-pilot_set_bound_variable_for_effect({
+pilot_bind_variable({
+  target: "EFFECT",
   nodeId: "1:23",
   variableId: "VariableID:1:0",
   effectIndex: 0,
@@ -470,23 +434,18 @@ pilot_set_bound_variable_for_effect({
 })
 \`\`\`
 
+\`target\` also accepts \`LAYOUT_GRID\` (with \`gridIndex\`).
+
 ## Import from Library
 \`\`\`
-pilot_import_variable({ variableKey: "abc123..." })
+pilot_import_variable_by_key({ key: "abc123..." })
 \`\`\``,
-        },
-      },
-    ],
-  }));
+  );
 
-  // Events Guide
-  server.registerPrompt('events', { description: 'Subscribe to Figma events for real-time updates' }, () => ({
-    messages: [
-      {
-        role: 'assistant',
-        content: {
-          type: 'text',
-          text: `# Figma Events Guide
+  registerPrompt(
+    'events',
+    'Manage Figma plugin event subscriptions',
+    `# Figma Events Guide
 
 ## Available Events
 - \`selectionchange\` - When selection changes
@@ -496,13 +455,13 @@ pilot_import_variable({ variableKey: "abc123..." })
 
 ## Subscribe to Events
 \`\`\`
-pilot_subscribe_event({ eventType: "selectionchange" })
-pilot_subscribe_event({ eventType: "documentchange" })
+pilot_event({ action: "subscribe", eventType: "selectionchange" })
+pilot_event({ action: "subscribe", eventType: "documentchange" })
 \`\`\`
 
 ## Unsubscribe from Events
 \`\`\`
-pilot_unsubscribe_event({ eventType: "selectionchange" })
+pilot_event({ action: "unsubscribe", eventType: "selectionchange" })
 \`\`\`
 
 ## Check Subscription Status
@@ -560,20 +519,13 @@ pilot_get_event_subscriptions()
 }
 \`\`\`
 
-Note: Events are pushed via WebSocket when subscribed.`,
-        },
-      },
-    ],
-  }));
+Subscription flags control event messages sent to the plugin UI. The current UI does not forward these events to the WebSocket relay or expose MCP notifications.`,
+  );
 
-  // Images Guide
-  server.registerPrompt('images', { description: 'Work with images in Figma' }, () => ({
-    messages: [
-      {
-        role: 'assistant',
-        content: {
-          type: 'text',
-          text: `# Working with Images
+  registerPrompt(
+    'images',
+    'Work with images in Figma',
+    `# Working with Images
 
 ## Create Image from Base64
 \`\`\`
@@ -589,8 +541,11 @@ pilot_create_image({
 \`\`\`
 
 ## Create Image from URL
+
+Same tool — pass \`url\` instead of \`base64\`:
+
 \`\`\`
-pilot_create_image_from_url({
+pilot_create_image({
   url: "https://example.com/image.png",
   name: "Remote Image",
   x: 100,
@@ -608,13 +563,13 @@ pilot_get_node({ nodeId: "1:23" })
 
 ## Get Image by Hash
 \`\`\`
-pilot_get_image_by_hash({ hash: "abc123..." })
+pilot_get_image({ hash: "abc123..." })
 // Returns: { hash, width, height }
 \`\`\`
 
 ## Get Image Bytes
 \`\`\`
-pilot_get_image_bytes({ hash: "abc123..." })
+pilot_get_image({ hash: "abc123...", includeBytes: true })
 // Returns: { hash, base64, size }
 \`\`\`
 
@@ -627,19 +582,12 @@ pilot_export_node({
 })
 // Returns: { format, base64, size }
 \`\`\``,
-        },
-      },
-    ],
-  }));
+  );
 
-  // Typography Guide
-  server.registerPrompt('typography', { description: 'Master text and typography in Figma' }, () => ({
-    messages: [
-      {
-        role: 'assistant',
-        content: {
-          type: 'text',
-          text: `# Typography Guide
+  registerPrompt(
+    'typography',
+    'Master text and typography in Figma',
+    `# Typography Guide
 
 ## List Available Fonts
 \`\`\`
@@ -659,69 +607,51 @@ pilot_create_text({
 })
 \`\`\`
 
-## Text Content
+## Editing Text
+
+All text properties go through a single tool. Set any combination in one call:
+
 \`\`\`
-pilot_set_text_content({
+pilot_set_text({
   nodeId: "1:23",
-  characters: "New text content"
+  characters: "New text content",
+  fontSize: 18,
+  fontFamily: "Inter",
+  fontStyle: "Medium",
+  color: "#333333"
 })
 \`\`\`
 
-## Font Properties
-\`\`\`
-pilot_set_font_size({ nodeId: "1:23", fontSize: 18 })
-pilot_set_font_name({ nodeId: "1:23", family: "Inter", style: "Medium" })
-pilot_set_font_weight({ nodeId: "1:23", fontWeight: 700 })
-pilot_set_text_color({ nodeId: "1:23", color: "#333333" })
-\`\`\`
+### Available properties
 
-## Text Alignment
-\`\`\`
-pilot_set_text_align({
-  nodeId: "1:23",
-  horizontal: "CENTER",  // LEFT, CENTER, RIGHT, JUSTIFIED
-  vertical: "TOP"        // TOP, CENTER, BOTTOM
-})
-\`\`\`
+| Property | Values |
+| --- | --- |
+| \`characters\` | Text content |
+| \`fontSize\` | Number (px) |
+| \`fontFamily\` / \`fontStyle\` | e.g. \`"Inter"\` / \`"Bold"\` |
+| \`fontWeight\` | 100-900 |
+| \`color\` | \`"#333333"\` or \`{ r, g, b, a }\` |
+| \`lineHeight\` + \`lineHeightUnit\` | Number + \`PIXELS\` / \`PERCENT\` / \`AUTO\` |
+| \`letterSpacing\` + \`letterSpacingUnit\` | Number + \`PIXELS\` / \`PERCENT\` |
+| \`textAlignHorizontal\` | \`LEFT\` / \`CENTER\` / \`RIGHT\` / \`JUSTIFIED\` |
+| \`textAlignVertical\` | \`TOP\` / \`CENTER\` / \`BOTTOM\` |
+| \`textDecoration\` | \`NONE\` / \`UNDERLINE\` / \`STRIKETHROUGH\` |
+| \`textCase\` | \`ORIGINAL\` / \`UPPER\` / \`LOWER\` / \`TITLE\` / \`SMALL_CAPS\` |
+| \`paragraphIndent\` / \`paragraphSpacing\` | Number (px) |
 
-## Line & Letter Spacing
-\`\`\`
-pilot_set_line_height({
-  nodeId: "1:23",
-  lineHeight: 1.5,
-  unit: "PERCENT"  // PIXELS, PERCENT, AUTO
-})
+### Batch
 
-pilot_set_letter_spacing({
-  nodeId: "1:23",
-  letterSpacing: 0.5,
-  unit: "PERCENT"  // PIXELS, PERCENT
-})
-\`\`\`
+\`nodeId\` accepts an array to apply the same properties to many nodes:
 
-## Paragraph Settings
 \`\`\`
-pilot_set_paragraph_indent({ nodeId: "1:23", paragraphIndent: 24 })
-pilot_set_paragraph_spacing({ nodeId: "1:23", paragraphSpacing: 16 })
-\`\`\`
-
-## Text Decoration & Case
-\`\`\`
-pilot_set_text_decoration({
-  nodeId: "1:23",
-  decoration: "UNDERLINE"  // NONE, UNDERLINE, STRIKETHROUGH
-})
-
-pilot_set_text_case({
-  nodeId: "1:23",
-  textCase: "UPPER"  // ORIGINAL, UPPER, LOWER, TITLE, SMALL_CAPS
-})
+pilot_set_text({ nodeId: ["1:23", "1:24"], textCase: "UPPER" })
 \`\`\`
 
 ## Text Styles
 \`\`\`
 // Create
-pilot_create_text_style({
+pilot_create_style({
+  styleType: "TEXT",
   name: "Heading/H1",
   fontFamily: "Inter",
   fontStyle: "Bold",
@@ -729,24 +659,18 @@ pilot_create_text_style({
 })
 
 // Apply
-pilot_apply_text_style({
+pilot_apply_style({
+  styleType: "TEXT",
   nodeId: "1:23",
   styleId: "S:abc123"
 })
 \`\`\``,
-        },
-      },
-    ],
-  }));
+  );
 
-  // Variants Guide
-  server.registerPrompt('variants', { description: 'Create and manage component variants' }, () => ({
-    messages: [
-      {
-        role: 'assistant',
-        content: {
-          type: 'text',
-          text: `# Component Variants Guide
+  registerPrompt(
+    'variants',
+    'Create and manage component variants',
+    `# Component Variants Guide
 
 ## Create Components for Variants
 First, create multiple components with variant naming:
@@ -811,19 +735,12 @@ pilot_swap_component({
   componentKey: "variant-component-key"
 })
 \`\`\``,
-        },
-      },
-    ],
-  }));
+  );
 
-  // Node Tree Guide
-  server.registerPrompt('node_tree', { description: 'Create complex nested structures with a single call' }, () => ({
-    messages: [
-      {
-        role: 'assistant',
-        content: {
-          type: 'text',
-          text: `# Creating Node Trees
+  registerPrompt(
+    'node_tree',
+    'Create complex nested structures with a single call',
+    `# Creating Node Trees
 
 ## Overview
 \`pilot_create_node_tree\` creates complex nested structures in a single call, returning all node IDs.
@@ -984,19 +901,12 @@ Returns node IDs in a tree structure:
   "parentId": "1:10"
 }
 \`\`\``,
-        },
-      },
-    ],
-  }));
+  );
 
-  // Utility Functions Guide
-  server.registerPrompt('utilities', { description: 'Helpful utility functions' }, () => ({
-    messages: [
-      {
-        role: 'assistant',
-        content: {
-          type: 'text',
-          text: `# Utility Functions
+  registerPrompt(
+    'utilities',
+    'Helpful utility functions',
+    `# Utility Functions
 
 ## Color Parsing
 
@@ -1010,8 +920,8 @@ pilot_parse_color({ color: "rgb(255, 85, 0)" })
 
 ### Parse to RGBA
 \`\`\`
-pilot_parse_color_rgba({ color: "#FF550080" })
-pilot_parse_color_rgba({ color: "rgba(255, 85, 0, 0.5)" })
+pilot_parse_color({ color: "#FF550080", includeAlpha: true })
+pilot_parse_color({ color: "rgba(255, 85, 0, 0.5)", includeAlpha: true })
 // Returns: { r: 1, g: 0.33, b: 0, a: 0.5 }
 \`\`\`
 
@@ -1035,21 +945,20 @@ pilot_get_selection_colors()
 Reorder styles in the styles panel:
 \`\`\`
 // Move style to beginning
-pilot_move_paint_style_after({
+pilot_move_style({
+  styleType: "PAINT",
   targetStyleId: "S:abc123",
   referenceStyleId: null
 })
 
 // Move after another style
-pilot_move_paint_style_after({
+pilot_move_style({
+  styleType: "PAINT",
   targetStyleId: "S:abc123",
   referenceStyleId: "S:def456"
 })
 
-// Also available for other style types:
-pilot_move_text_style_after({ ... })
-pilot_move_effect_style_after({ ... })
-pilot_move_grid_style_after({ ... })
+// styleType also accepts: TEXT, EFFECT, GRID
 \`\`\`
 
 ## Notify User
@@ -1060,8 +969,5 @@ pilot_notify({
   error: false
 })
 \`\`\``,
-        },
-      },
-    ],
-  }));
+  );
 }

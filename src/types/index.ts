@@ -1,5 +1,4 @@
-// ==================== Tool Configuration ====================
-
+// Tool Configuration
 export type ToolMode = 'read-write' | 'write-only';
 
 export interface ServerConfig {
@@ -9,8 +8,7 @@ export interface ServerConfig {
   mode: ToolMode;
 }
 
-// ==================== Figma Communication ====================
-
+// Figma Communication
 export interface FigmaCommand {
   id: string;
   command: string;
@@ -24,8 +22,7 @@ export interface FigmaResponse {
   error?: string;
 }
 
-// ==================== WebSocket ====================
-
+// WebSocket
 export type WebSocketMessage =
   | { type: 'join'; channel: string }
   | { type: 'leave'; channel: string }

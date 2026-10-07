@@ -6,7 +6,10 @@
     "noEmit": true,
     "skipLibCheck": true,
     "typeRoots": ["../../node_modules/@figma"],
-    "types": ["plugin-typings"]
+    "types": ["plugin-typings"],
+    "allowImportingTsExtensions": true,
+    "module": "ESNext",
+    "moduleResolution": "bundler"
   },
   "include": ["./**/*.ts"]
 }

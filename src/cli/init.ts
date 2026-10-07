@@ -4,13 +4,11 @@ import { checkBunVersion, fail, fmt, info, ok, runCmd } from './utils.ts';
 export async function init(): Promise<boolean> {
   console.log(fmt.bold('\nInitializing Figma Pilot...\n'));
 
-  // 1. Check Bun
   if (!(await checkBunVersion())) {
     fail('Bun is required. Install from https://bun.sh');
     return false;
   }
 
-  // 2. Install dependencies
   console.log('');
   info('Installing dependencies...');
   if (!(await runCmd(['bun', 'install']))) {
@@ -19,13 +17,11 @@ export async function init(): Promise<boolean> {
   }
   ok('Dependencies installed');
 
-  // 3. Build plugin
   if (!(await buildPlugin())) {
     fail('Failed to build plugin');
     return false;
   }
 
-  // 4. Next steps
   console.log(fmt.bold('\n  Next steps:\n'));
   console.log('  1. Import the Figma plugin:');
   console.log(`     ${fmt.dim('Figma → Plugins → Development → Import plugin from manifest')}`);

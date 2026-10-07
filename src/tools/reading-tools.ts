@@ -3,10 +3,10 @@ import { z } from 'zod';
 import { registerToolsFromDefs, type ToolDef } from './registry.ts';
 
 const tools: ToolDef[] = [
-  // ==================== Node Query ====================
+  // Node Query
   {
     name: 'pilot_get_node',
-    description: 'Get node info by ID [READ]',
+    description: 'Read a node: geometry, styles, fills, text, and layout properties [READ]',
     schema: z.object({
       nodeId: z.string().describe('Node ID'),
     }),
@@ -15,14 +15,14 @@ const tools: ToolDef[] = [
   },
   {
     name: 'pilot_get_selection',
-    description: 'Get current selection [READ]',
+    description: 'Get the nodes currently selected on the canvas [READ]',
     schema: z.object({}),
     command: 'get_selection',
     type: 'read',
   },
   {
     name: 'pilot_find_nodes',
-    description: 'Find nodes by type/name pattern [READ]',
+    description: 'Search / find nodes by type or name pattern (supports wildcards) [READ]',
     schema: z.object({
       type: z
         .enum([
@@ -49,7 +49,7 @@ const tools: ToolDef[] = [
   },
   {
     name: 'pilot_get_children',
-    description: 'Get children of node [READ]',
+    description: 'List direct children of a node (traverse the layer tree) [READ]',
     schema: z.object({
       nodeId: z.string().describe('Parent node ID'),
       depth: z.number().default(1).describe('Depth'),
@@ -68,7 +68,7 @@ const tools: ToolDef[] = [
     type: 'read',
   },
 
-  // ==================== Page Query ====================
+  // Page Query
   {
     name: 'pilot_get_current_page',
     description: 'Get current page info [READ]',
@@ -78,16 +78,16 @@ const tools: ToolDef[] = [
   },
   {
     name: 'pilot_get_pages',
-    description: 'Get all pages [READ]',
+    description: 'List all pages in the document [READ]',
     schema: z.object({}),
     command: 'get_pages',
     type: 'read',
   },
 
-  // ==================== Style Query ====================
+  // Style Query
   {
     name: 'pilot_get_local_styles',
-    description: 'Get local styles [READ]',
+    description: 'List local paint, text, effect, and grid styles [READ]',
     schema: z.object({
       type: z.enum(['PAINT', 'TEXT', 'EFFECT', 'GRID']).optional().describe('Style type filter'),
     }),
@@ -96,7 +96,7 @@ const tools: ToolDef[] = [
   },
   {
     name: 'pilot_get_local_components',
-    description: 'Get local components [READ]',
+    description: 'List local components in the file [READ]',
     schema: z.object({
       allPages: z.boolean().optional().describe('Search all pages'),
     }),
@@ -104,7 +104,7 @@ const tools: ToolDef[] = [
     type: 'read',
   },
 
-  // ==================== Variable Query ====================
+  // Variable Query
   {
     name: 'pilot_get_local_variables',
     description: 'Get local variables [READ]',
@@ -122,19 +122,19 @@ const tools: ToolDef[] = [
     type: 'read',
   },
 
-  // ==================== Viewport Query ====================
+  // Viewport Query
   {
     name: 'pilot_get_viewport',
-    description: 'Get current viewport [READ]',
+    description: 'Get viewport center and zoom level [READ]',
     schema: z.object({}),
     command: 'get_viewport',
     type: 'read',
   },
 
-  // ==================== Export ====================
+  // Export
   {
     name: 'pilot_export_node',
-    description: 'Export node as PNG/JPG/SVG/PDF [READ]',
+    description: 'Export / render a node as a PNG, JPG, SVG, or PDF image [READ]',
     schema: z.object({
       nodeId: z.string().describe('Node ID'),
       format: z.enum(['PNG', 'JPG', 'SVG', 'PDF']).default('PNG').describe('Format'),
@@ -144,7 +144,7 @@ const tools: ToolDef[] = [
     type: 'read',
   },
 
-  // ==================== Component Properties Query ====================
+  // Component Properties Query
   {
     name: 'pilot_get_component_properties',
     description: 'Get component/instance properties [READ]',
@@ -155,7 +155,7 @@ const tools: ToolDef[] = [
     type: 'read',
   },
 
-  // ==================== Export Settings Query ====================
+  // Export Settings Query
   {
     name: 'pilot_get_export_settings',
     description: 'Get export settings of node [READ]',
@@ -166,7 +166,7 @@ const tools: ToolDef[] = [
     type: 'read',
   },
 
-  // ==================== Prototype Interactions Query ====================
+  // Prototype Interactions Query
   {
     name: 'pilot_get_reactions',
     description: 'Get prototype reactions of node [READ]',
@@ -177,7 +177,7 @@ const tools: ToolDef[] = [
     type: 'read',
   },
 
-  // ==================== Team Library Query ====================
+  // Team Library Query
   {
     name: 'pilot_get_library_variable_collections',
     description: 'Get library variable collections [READ]',
@@ -195,7 +195,7 @@ const tools: ToolDef[] = [
     type: 'read',
   },
 
-  // ==================== Library Import (merged 6→1) ====================
+  // Library Import (merged 6→1)
   {
     name: 'pilot_import_library',
     description: 'Import component/style/variable from library [READ]',
@@ -225,7 +225,7 @@ const tools: ToolDef[] = [
     type: 'read',
   },
 
-  // ==================== Component Set Variants ====================
+  // Component Set Variants
   {
     name: 'pilot_get_component_set_variants',
     description: 'Get variants of library component set [READ]',
@@ -236,7 +236,7 @@ const tools: ToolDef[] = [
     type: 'read',
   },
 
-  // ==================== Image Query (merged 2→1) ====================
+  // Image Query (merged 2→1)
   {
     name: 'pilot_get_image',
     description: 'Get image info/bytes by hash [READ]',
@@ -251,10 +251,10 @@ const tools: ToolDef[] = [
     type: 'read',
   },
 
-  // ==================== Font Query ====================
+  // Font Query
   {
     name: 'pilot_list_available_fonts',
-    description: 'List available fonts [READ]',
+    description: 'List available font families and styles (searchable) [READ]',
     schema: z.object({
       search: z.string().optional().describe('Filter by font name'),
       limit: z.number().default(50).describe('Max results'),
@@ -263,16 +263,16 @@ const tools: ToolDef[] = [
     type: 'read',
   },
 
-  // ==================== Selection Colors ====================
+  // Selection Colors
   {
     name: 'pilot_get_selection_colors',
-    description: 'Get colors from selection [READ]',
+    description: 'Get all colors used in the current selection [READ]',
     schema: z.object({}),
     command: 'get_selection_colors',
     type: 'read',
   },
 
-  // ==================== Color Parse (merged 2→1) ====================
+  // Color Parse (merged 2→1)
   {
     name: 'pilot_parse_color',
     description: 'Parse color string to RGB/RGBA [READ]',
@@ -287,7 +287,7 @@ const tools: ToolDef[] = [
     type: 'read',
   },
 
-  // ==================== Event Subscriptions ====================
+  // Event Subscriptions
   {
     name: 'pilot_get_event_subscriptions',
     description: 'Get event subscription status [READ]',

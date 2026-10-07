@@ -198,7 +198,7 @@
           <span class="status-dot disconnected" id="status-dot"></span><span id="status-text">Disconnected</span>
         </div>
         <div class="port-input">
-          <label>Port</label><input type="number" id="port" value="3846" min="1" max="65535" />
+          <label for="port">Port</label><input type="number" id="port" value="3846" min="1" max="65535" />
         </div>
       </div>
       <div class="channel-row">
@@ -226,27 +226,25 @@
       const selectionCount = $('selection-count'),
         selectionContent = $('selection-content');
 
-      // WebSocket state (managed in UI thread)
       let ws = null;
       let currentChannel = null;
 
-      function copyToClipboard(t, b) {
-        // Use execCommand as fallback for Figma plugin iframe environment
-        var textarea = document.createElement('textarea');
-        var o;
-        textarea.value = t;
+      function copyToClipboard(text, button) {
+        // Clipboard access in the Figma iframe uses execCommand.
+        const textarea = document.createElement('textarea');
+        textarea.value = text;
         textarea.style.position = 'fixed';
         textarea.style.opacity = '0';
         document.body.appendChild(textarea);
         textarea.select();
         try {
           document.execCommand('copy');
-          o = b.textContent;
-          b.textContent = 'Copied!';
-          b.classList.add('copied');
+          const originalLabel = button.textContent;
+          button.textContent = 'Copied!';
+          button.classList.add('copied');
           setTimeout(() => {
-            b.textContent = o;
-            b.classList.remove('copied');
+            button.textContent = originalLabel;
+            button.classList.remove('copied');
           }, 1000);
         } catch (err) {
           console.error('Copy failed:', err);
@@ -265,59 +263,52 @@
           return;
         }
         selectionCount.textContent = `(${nodes.length})`;
-        let h =
+        let selectionHtml =
           nodes.length > 1
             ? `<button class="copy-all-btn" data-ids="${nodes.map((n) => n.id).join(', ')}">Copy All IDs</button>`
             : '';
-        h += nodes
-          .map((n) => '<div class="node-item"><div class="node-info"><div class="node-name">' + escapeHtml(n.name) +
-              '</div><div class="node-meta"><span class="node-id">' + n.id + '</span> · ' + n.type +
-              '</div></div><button class="copy-btn" data-id="' + n.id + '">Copy</button></div>')
+        selectionHtml += nodes
+          .map((node) =>
+            `<div class="node-item"><div class="node-info"><div class="node-name">${escapeHtml(node.name)}` +
+            `</div><div class="node-meta"><span class="node-id">${node.id}</span> · ${node.type}` +
+            `</div></div><button class="copy-btn" data-id="${node.id}">Copy</button></div>`,
+          )
           .join('');
-        selectionContent.innerHTML = h;
-        selectionContent.querySelectorAll('.copy-btn').forEach((b) => {
-          b.onclick = function () {
+        selectionContent.innerHTML = selectionHtml;
+        selectionContent.querySelectorAll('.copy-btn').forEach((button) => {
+          button.onclick = function () {
             copyToClipboard(this.dataset.id, this);
           };
         });
-        var a = selectionContent.querySelector('.copy-all-btn');
-        if (a) {
-          a.onclick = function () {
+        const copyAllButton = selectionContent.querySelector('.copy-all-btn');
+        if (copyAllButton) {
+          copyAllButton.onclick = function () {
             copyToClipboard(this.dataset.ids, this);
           };
         }
       }
 
       function escapeHtml(text) {
-        var div = document.createElement('div');
+        const div = document.createElement('div');
         div.textContent = text;
         return div.innerHTML;
       }
 
-      function setConnected(_channel) {
-        statusDot.className = 'status-dot connected';
-        statusText.textContent = 'Connected';
-        connectBtn.style.display = 'none';
-        disconnectBtn.style.display = 'block';
-        portInput.disabled = true;
+      function setConnectionState(connected) {
+        statusDot.className = connected ? 'status-dot connected' : 'status-dot disconnected';
+        statusText.textContent = connected ? 'Connected' : 'Disconnected';
+        connectBtn.style.display = connected ? 'none' : 'block';
+        disconnectBtn.style.display = connected ? 'block' : 'none';
+        portInput.disabled = connected;
       }
 
-      function setDisconnected() {
-        statusDot.className = 'status-dot disconnected';
-        statusText.textContent = 'Disconnected';
-        connectBtn.style.display = 'block';
-        disconnectBtn.style.display = 'none';
-        portInput.disabled = false;
-      }
-
-      // WebSocket connection (runs in UI thread where WebSocket is available)
+      // Browser WebSocket access belongs in the UI iframe.
       function connectToServer(port, channel) {
-        var url, data;
         if (ws) {
           ws.close();
         }
 
-        url = `ws://localhost:${port}`;
+        const url = `ws://localhost:${port}`;
         currentChannel = channel;
 
         try {
@@ -325,19 +316,18 @@
 
           ws.onopen = () => {
             ws.send(JSON.stringify({ type: 'join', channel: currentChannel }));
-            setConnected(currentChannel);
+            setConnectionState(true);
             parent.postMessage({ pluginMessage: { type: 'notify', message: `Connected to channel: ${currentChannel}` } }, '*');
           };
 
           ws.onmessage = (event) => {
             try {
-              data = JSON.parse(event.data);
+              const data = JSON.parse(event.data);
               if (data.type === 'ping') {
                 ws.send(JSON.stringify({ type: 'pong' }));
                 return;
               }
               if (data.type === 'broadcast' && data.channel === currentChannel) {
-                // Forward command to main thread for execution
                 parent.postMessage({ pluginMessage: { type: 'command', data: data.message } }, '*');
               }
             } catch (err) {
@@ -350,7 +340,7 @@
           };
 
           ws.onclose = () => {
-            setDisconnected();
+            setConnectionState(false);
             ws = null;
           };
         } catch (err) {
@@ -365,7 +355,7 @@
           ws = null;
           currentChannel = null;
         }
-        setDisconnected();
+        setConnectionState(false);
       }
 
       function sendResponse(response) {
@@ -379,8 +369,8 @@
       }
 
       connectBtn.onclick = () => {
-        var port = parseInt(portInput.value, 10) || 3846;
-        var channel = channelEl.textContent.trim();
+        const port = parseInt(portInput.value, 10) || 3846;
+        const channel = channelEl.textContent.trim();
         if (!channel) {
           alert('Channel not available');
           return;
@@ -393,7 +383,7 @@
       };
 
       window.onmessage = (event) => {
-        var msg = event.data.pluginMessage;
+        const msg = event.data.pluginMessage;
         if (!msg) return;
 
         switch (msg.type) {
@@ -404,7 +394,6 @@
             channelEl.textContent = msg.channel;
             break;
           case 'command-response':
-            // Forward response back to server
             sendResponse(msg.response);
             break;
         }

@@ -8,7 +8,6 @@ export async function buildPlugin(): Promise<boolean> {
   const distDir = resolve('dist/plugin');
   mkdirSync(distDir, { recursive: true });
 
-  // esbuild bundle
   const esbuild = Bun.spawn(
     [
       'bunx',
@@ -27,7 +26,6 @@ export async function buildPlugin(): Promise<boolean> {
     return false;
   }
 
-  // Copy manifest.json and ui.html
   const srcDir = resolve('src/plugin');
   for (const file of ['manifest.json', 'ui.html']) {
     await Bun.write(resolve(distDir, file), Bun.file(resolve(srcDir, file)));
@@ -36,8 +34,6 @@ export async function buildPlugin(): Promise<boolean> {
   ok('Plugin built → dist/plugin/');
   return true;
 }
-
-// Allow direct execution
 if (import.meta.main) {
   const success = await buildPlugin();
   process.exit(success ? 0 : 1);

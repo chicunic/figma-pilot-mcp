@@ -2,8 +2,7 @@ import { config } from '../config/index.ts';
 import type { FigmaCommand, FigmaResponse, PendingRequest } from '../types/index.ts';
 import { logger } from './logger.ts';
 
-// ==================== Types ====================
-
+// Types
 interface ServerWebSocket {
   send(data: string): void;
   close(): void;
@@ -17,20 +16,17 @@ interface Client {
   lastPing: number;
 }
 
-// ==================== Constants ====================
-
+// Constants
 const HEARTBEAT_INTERVAL = 30000;
 const HEARTBEAT_TIMEOUT = 10000;
 
-// ==================== State ====================
-
+// State
 const clients = new Map<ServerWebSocket, Client>();
 const channels = new Map<string, Set<ServerWebSocket>>();
 const pendingRequests = new Map<string, PendingRequest>();
 let mcpChannel: string | null = null;
 
-// ==================== Channel Management ====================
-
+// Channel Management
 function joinChannel(ws: ServerWebSocket, channel: string): void {
   const client = clients.get(ws);
   if (!client) return;
@@ -58,15 +54,14 @@ function leaveChannel(ws: ServerWebSocket, channel: string): void {
   logger.info('Client left channel', { channel });
 }
 
-// ==================== Message Handling ====================
-
-function broadcastToChannel(channel: string, data: unknown): void {
+// Message Handling
+function broadcastToChannel(channel: string, data: unknown, sender?: ServerWebSocket): void {
   const channelClients = channels.get(channel);
   if (!channelClients) return;
 
   const message = JSON.stringify(data);
   for (const client of channelClients) {
-    if (client.readyState === WebSocket.OPEN) {
+    if (client !== sender && client.readyState === WebSocket.OPEN) {
       client.send(message);
     }
   }
@@ -76,12 +71,21 @@ function handleBroadcastResponse(channel: string, message: unknown): void {
   if (channel !== mcpChannel || !message) return;
 
   const response = message as FigmaResponse;
+  if (typeof response.success !== 'boolean') return;
   const pending = pendingRequests.get(response.id);
   if (pending) {
     clearTimeout(pending.timeout);
     pendingRequests.delete(response.id);
     pending.resolve(response);
   }
+}
+
+function rejectAllPending(reason: string): void {
+  for (const pending of pendingRequests.values()) {
+    clearTimeout(pending.timeout);
+    pending.reject(new Error(reason));
+  }
+  pendingRequests.clear();
 }
 
 function handleMessage(ws: ServerWebSocket, message: string | Buffer): void {
@@ -98,15 +102,12 @@ function handleMessage(ws: ServerWebSocket, message: string | Buffer): void {
         break;
 
       case 'message':
-        broadcastToChannel(data.channel, {
-          type: 'broadcast',
-          channel: data.channel,
-          message: data.message,
-        });
+        broadcastToChannel(data.channel, { type: 'broadcast', channel: data.channel, message: data.message }, ws);
         break;
 
       case 'broadcast':
         handleBroadcastResponse(data.channel, data.message);
+        broadcastToChannel(data.channel, data, ws);
         break;
 
       case 'ping':
@@ -129,10 +130,9 @@ function handleMessage(ws: ServerWebSocket, message: string | Buffer): void {
   }
 }
 
-// ==================== Heartbeat ====================
-
-function startHeartbeat(): void {
-  setInterval(() => {
+// Heartbeat
+function startHeartbeat(): ReturnType<typeof setInterval> {
+  return setInterval(() => {
     const now = Date.now();
     for (const [ws, client] of clients) {
       if (now - client.lastPing > HEARTBEAT_INTERVAL + HEARTBEAT_TIMEOUT) {
@@ -147,8 +147,7 @@ function startHeartbeat(): void {
   }, HEARTBEAT_INTERVAL);
 }
 
-// ==================== WebSocket Server ====================
-
+// WebSocket Server
 interface WebSocketServer {
   stop(): void;
   port: number | undefined;
@@ -178,15 +177,31 @@ export function startWebSocketServer(): WebSocketServer {
             }
             clients.delete(ws);
           }
+
+          // Fail in-flight commands immediately once the MCP channel has no peers left
+          if (pendingRequests.size > 0 && !isConnected()) {
+            rejectAllPending('Figma plugin disconnected.');
+          }
+
           logger.info('Client disconnected', { total: clients.size });
         },
       },
     });
 
-    startHeartbeat();
+    const heartbeatTimer = startHeartbeat();
     logger.info(`WebSocket server running on ws://localhost:${server.port}`);
 
-    return server;
+    return {
+      port: server.port,
+      stop() {
+        clearInterval(heartbeatTimer);
+        rejectAllPending('WebSocket server stopped.');
+        server.stop(true);
+        clients.clear();
+        channels.clear();
+        mcpChannel = null;
+      },
+    };
   } catch (error: unknown) {
     if (error instanceof Error && 'code' in error && error.code === 'EADDRINUSE') {
       throw new Error(
@@ -197,8 +212,7 @@ export function startWebSocketServer(): WebSocketServer {
   }
 }
 
-// ==================== MCP Client Functions ====================
-
+// MCP Client Functions
 export function getWebSocketUrl(): string {
   return `ws://${config.socketHost}:${config.socketPort}`;
 }
@@ -214,6 +228,7 @@ export function getChannel(): string | null {
 }
 
 export function connectToFigma(channel: string): void {
+  if (mcpChannel && mcpChannel !== channel) disconnect();
   mcpChannel = channel;
 
   const channelClients = channels.get(channel);
@@ -226,17 +241,18 @@ export function connectToFigma(channel: string): void {
 
 export function disconnect(): void {
   mcpChannel = null;
+  rejectAllPending('MCP disconnected from channel.');
   logger.info('MCP disconnected from channel');
 }
 
 export function sendCommand(command: string, params: Record<string, unknown> = {}): Promise<FigmaResponse> {
   if (!mcpChannel) {
-    throw new Error('Not connected to Figma. Use pilot_connect first.');
+    return Promise.reject(new Error('Not connected to Figma. Use pilot_connect first.'));
   }
 
   const channelClients = channels.get(mcpChannel);
   if (!channelClients || channelClients.size === 0) {
-    throw new Error('No Figma plugin connected to this channel.');
+    return Promise.reject(new Error('No Figma plugin connected to this channel.'));
   }
 
   const id = crypto.randomUUID();

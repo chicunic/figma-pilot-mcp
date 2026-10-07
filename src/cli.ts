@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
+import packageJson from '../package.json';
 
-const VERSION = '0.2.0';
+const VERSION = packageJson.version;
 
 const HELP = `
   figma-pilot — CLI for Figma Pilot MCP
@@ -19,6 +20,15 @@ const HELP = `
     --version  Show version
     --help     Show this help message
 `;
+
+// Report the Bun requirement before commands fail inside Bun.serve or bunx.
+if (typeof Bun === 'undefined') {
+  console.error(
+    'figma-pilot requires the Bun runtime, but is running under a different one.\n' +
+      'Install Bun from https://bun.sh, then run: bunx --package figma-pilot-mcp figma-pilot <command>',
+  );
+  process.exit(1);
+}
 
 const command = process.argv[2];
 

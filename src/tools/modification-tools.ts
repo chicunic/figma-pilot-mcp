@@ -31,11 +31,21 @@ const imageFiltersSchema = z
   })
   .describe('Image filters');
 
+// Reject competing parameter groups instead of silently discarding one.
+export function assertOneGroup(groups: Record<string, boolean>): void {
+  const supplied = Object.keys(groups).filter((k) => groups[k]);
+  if (supplied.length > 1) {
+    throw new Error(
+      `Ambiguous parameters: ${supplied.join(' and ')} cannot be combined in one call. Use separate calls.`,
+    );
+  }
+}
+
 const tools: ToolDef[] = [
-  // ==================== Basic Modifications ====================
+  // Basic Modifications
   {
     name: 'pilot_set_fill',
-    description: 'Set fill: solid color or gradient [WRITE] [BATCH]',
+    description: 'Set fill / background color of a node: solid color or gradient [WRITE] [BATCH]',
     schema: z.object({
       nodeId: z.string().describe('Node ID'),
       color: colorSchema.optional().describe("Solid color: '#FF0000' or {r,g,b,a}"),
@@ -44,6 +54,7 @@ const tools: ToolDef[] = [
       gradientTransform: z.array(z.array(z.number())).optional().describe('2x3 transform matrix'),
     }),
     commandResolver: (params) => {
+      assertOneGroup({ color: params.color !== undefined, gradientType: params.gradientType !== undefined });
       if (params.gradientType) {
         return {
           command: 'set_gradient_fill',
@@ -68,7 +79,7 @@ const tools: ToolDef[] = [
   },
   {
     name: 'pilot_set_stroke',
-    description: 'Set stroke: solid color or gradient [WRITE] [BATCH]',
+    description: 'Set stroke / border color and weight: solid color or gradient [WRITE] [BATCH]',
     schema: z.object({
       nodeId: z.string().describe('Node ID'),
       color: colorSchema.optional().describe("Solid color: '#FF0000' or {r,g,b,a}"),
@@ -78,6 +89,7 @@ const tools: ToolDef[] = [
       gradientTransform: z.array(z.array(z.number())).optional().describe('2x3 transform matrix'),
     }),
     commandResolver: (params) => {
+      assertOneGroup({ color: params.color !== undefined, gradientType: params.gradientType !== undefined });
       if (params.gradientType) {
         return {
           command: 'set_gradient_stroke',
@@ -103,10 +115,10 @@ const tools: ToolDef[] = [
     supportsBatch: true,
   },
 
-  // ==================== Corners (merged 2→1) ====================
+  // Corners
   {
     name: 'pilot_set_corners',
-    description: 'Set corner radius (uniform or individual) [WRITE] [BATCH]',
+    description: 'Set corner radius / rounded corners (uniform or per-corner) [WRITE] [BATCH]',
     schema: z.object({
       nodeId: z.string().describe('Node ID'),
       radius: z.number().min(0).optional().describe('Uniform radius'),
@@ -116,7 +128,11 @@ const tools: ToolDef[] = [
       bottomRight: z.number().min(0).optional().describe('Bottom-right'),
     }),
     commandResolver: (params) => {
-      const { nodeId, radius, topLeft, topRight, bottomLeft, bottomRight } = params as Record<string, unknown>;
+      const { nodeId, radius, topLeft, topRight, bottomLeft, bottomRight } = params;
+      assertOneGroup({
+        radius: radius !== undefined,
+        'individual corners': [topLeft, topRight, bottomLeft, bottomRight].some((v) => v !== undefined),
+      });
       if (radius !== undefined) {
         return { command: 'set_corner_radius', params: { nodeId, radius } };
       }
@@ -129,7 +145,7 @@ const tools: ToolDef[] = [
     supportsBatch: true,
   },
 
-  // ==================== Position and Size ====================
+  // Position and Size
   {
     name: 'pilot_move_node',
     description: 'Move node to position [WRITE]',
@@ -155,7 +171,7 @@ const tools: ToolDef[] = [
   },
   {
     name: 'pilot_set_rotation',
-    description: 'Set rotation [WRITE] [BATCH]',
+    description: 'Rotate a node (degrees) [WRITE] [BATCH]',
     schema: z.object({
       nodeId: z.string().describe('Node ID'),
       rotation: z.number().describe('Degrees'),
@@ -165,10 +181,10 @@ const tools: ToolDef[] = [
     supportsBatch: true,
   },
 
-  // ==================== Appearance ====================
+  // Appearance
   {
     name: 'pilot_set_opacity',
-    description: 'Set opacity [WRITE] [BATCH]',
+    description: 'Set opacity / transparency (0-1) [WRITE] [BATCH]',
     schema: z.object({
       nodeId: z.string().describe('Node ID'),
       opacity: z.number().min(0).max(1).describe('Opacity (0-1)'),
@@ -179,7 +195,7 @@ const tools: ToolDef[] = [
   },
   {
     name: 'pilot_set_blend_mode',
-    description: 'Set blend mode [WRITE] [BATCH]',
+    description: 'Set blend mode (multiply, overlay, screen, etc.) [WRITE] [BATCH]',
     schema: z.object({
       nodeId: z.string().describe('Node ID'),
       blendMode: z
@@ -212,7 +228,7 @@ const tools: ToolDef[] = [
   },
   {
     name: 'pilot_set_visible',
-    description: 'Set visibility [WRITE] [BATCH]',
+    description: 'Show or hide a node (visibility) [WRITE] [BATCH]',
     schema: z.object({
       nodeId: z.string().describe('Node ID'),
       visible: z.boolean().describe('Visible'),
@@ -223,7 +239,7 @@ const tools: ToolDef[] = [
   },
   {
     name: 'pilot_set_locked',
-    description: 'Set locked state [WRITE] [BATCH]',
+    description: 'Lock or unlock a node against editing [WRITE] [BATCH]',
     schema: z.object({
       nodeId: z.string().describe('Node ID'),
       locked: z.boolean().describe('Locked'),
@@ -234,7 +250,7 @@ const tools: ToolDef[] = [
   },
   {
     name: 'pilot_set_name',
-    description: 'Set node name [WRITE]',
+    description: 'Rename a node (set layer name) [WRITE]',
     schema: z.object({
       nodeId: z.string().describe('Node ID'),
       name: z.string().describe('Name'),
@@ -243,10 +259,10 @@ const tools: ToolDef[] = [
     type: 'write',
   },
 
-  // ==================== Effects (merged 3→1) ====================
+  // Effects
   {
     name: 'pilot_set_effect',
-    description: 'Add shadow/blur or clear effects [WRITE] [BATCH]',
+    description: 'Add drop shadow or blur effect, or clear all effects [WRITE] [BATCH]',
     schema: z.object({
       nodeId: z.string().describe('Node ID'),
       action: z.enum(['ADD_SHADOW', 'ADD_BLUR', 'CLEAR']).describe('Effect action'),
@@ -263,7 +279,7 @@ const tools: ToolDef[] = [
       blurType: z.enum(['LAYER_BLUR', 'BACKGROUND_BLUR']).optional().describe('Blur type'),
     }),
     commandResolver: (params) => {
-      const { action, nodeId, ...rest } = params as Record<string, unknown>;
+      const { action, nodeId, ...rest } = params;
       switch (action) {
         case 'ADD_SHADOW':
           return {
@@ -295,10 +311,10 @@ const tools: ToolDef[] = [
     supportsBatch: true,
   },
 
-  // ==================== Layout ====================
+  // Layout
   {
     name: 'pilot_set_auto_layout',
-    description: 'Set auto layout on frame [WRITE] [BATCH]',
+    description: 'Set auto layout on a frame: direction, spacing, padding, alignment [WRITE] [BATCH]',
     schema: z.object({
       nodeId: z.string().describe('Frame ID'),
       mode: z.enum(['HORIZONTAL', 'VERTICAL', 'NONE']).describe('Direction'),
@@ -323,7 +339,7 @@ const tools: ToolDef[] = [
   },
   {
     name: 'pilot_set_constraints',
-    description: 'Set constraints [WRITE] [BATCH]',
+    description: 'Set resize constraints / pinning relative to parent [WRITE] [BATCH]',
     schema: z.object({
       nodeId: z.string().describe('Node ID'),
       horizontal: z.enum(['MIN', 'CENTER', 'MAX', 'STRETCH', 'SCALE']).default('MIN').describe('Horizontal'),
@@ -334,10 +350,10 @@ const tools: ToolDef[] = [
     supportsBatch: true,
   },
 
-  // ==================== Node Operations ====================
+  // Node Operations
   {
     name: 'pilot_delete_node',
-    description: 'Delete node [WRITE] [BATCH]',
+    description: 'Delete / remove a node from the document [WRITE] [BATCH]',
     schema: z.object({
       nodeId: z.string().describe('Node ID'),
     }),
@@ -347,7 +363,7 @@ const tools: ToolDef[] = [
   },
   {
     name: 'pilot_clone_node',
-    description: 'Clone node [WRITE]',
+    description: 'Clone / duplicate a node [WRITE]',
     schema: z.object({
       nodeId: z.string().describe('Node ID'),
       x: z.number().optional().describe('X'),
@@ -358,10 +374,10 @@ const tools: ToolDef[] = [
     type: 'write',
   },
 
-  // ==================== Grouping ====================
+  // Grouping
   {
     name: 'pilot_group_nodes',
-    description: 'Group nodes [WRITE]',
+    description: 'Group multiple nodes into a group [WRITE]',
     schema: z.object({
       nodeIds: z.array(z.string()).describe('Node IDs'),
       name: z.string().optional().describe('Group name'),
@@ -371,7 +387,7 @@ const tools: ToolDef[] = [
   },
   {
     name: 'pilot_ungroup_node',
-    description: 'Ungroup node [WRITE]',
+    description: 'Ungroup a group, releasing its children [WRITE]',
     schema: z.object({
       nodeId: z.string().describe('Group node ID'),
     }),
@@ -388,7 +404,7 @@ const tools: ToolDef[] = [
     type: 'write',
   },
 
-  // ==================== Boolean Operations (merged 4→1) ====================
+  // Boolean Operations
   {
     name: 'pilot_boolean',
     description: 'Boolean operation on nodes [WRITE]',
@@ -408,7 +424,7 @@ const tools: ToolDef[] = [
     type: 'write',
   },
 
-  // ==================== Pages and Viewport ====================
+  // Pages and Viewport
   {
     name: 'pilot_set_current_page',
     description: 'Set current page [WRITE]',
@@ -430,7 +446,7 @@ const tools: ToolDef[] = [
   },
   {
     name: 'pilot_scroll_to_node',
-    description: 'Scroll to node [WRITE]',
+    description: 'Scroll and zoom the viewport to show a node [WRITE]',
     schema: z.object({
       nodeId: z.string().describe('Node ID'),
     }),
@@ -438,10 +454,10 @@ const tools: ToolDef[] = [
     type: 'write',
   },
 
-  // ==================== Selection ====================
+  // Selection
   {
     name: 'pilot_set_selection',
-    description: 'Set selection [WRITE]',
+    description: 'Select nodes on the canvas (set current selection) [WRITE]',
     schema: z.object({
       nodeIds: z.array(z.string()).describe('Node IDs'),
     }),
@@ -449,7 +465,7 @@ const tools: ToolDef[] = [
     type: 'write',
   },
 
-  // ==================== Style Create (merged 4→1) ====================
+  // Style Create
   {
     name: 'pilot_create_style',
     description: 'Create paint/text/effect/grid style [WRITE]',
@@ -499,7 +515,7 @@ const tools: ToolDef[] = [
     type: 'write',
   },
 
-  // ==================== Style Apply (merged 4→1) ====================
+  // Style Apply
   {
     name: 'pilot_apply_style',
     description: 'Apply style to node [WRITE]',
@@ -523,7 +539,7 @@ const tools: ToolDef[] = [
     type: 'write',
   },
 
-  // ==================== Notifications ====================
+  // Notifications
   {
     name: 'pilot_notify',
     description: 'Show notification [WRITE]',
@@ -536,10 +552,11 @@ const tools: ToolDef[] = [
     type: 'write',
   },
 
-  // ==================== Layout Child (merged 4→1) ====================
+  // Layout Child
   {
     name: 'pilot_set_layout_child',
-    description: 'Set layout sizing/align/positioning for child [WRITE] [BATCH]',
+    description:
+      'Set auto layout child behavior: fill/hug sizing, min/max size, align, or absolute positioning. One group per call [WRITE] [BATCH]',
     schema: z.object({
       nodeId: z.string().describe('Node ID'),
       // sizing
@@ -557,8 +574,6 @@ const tools: ToolDef[] = [
       positioning: z.enum(['AUTO', 'ABSOLUTE']).optional().describe('Positioning mode'),
     }),
     commandResolver: (params) => {
-      // Dispatch to multiple commands sequentially via the first applicable one.
-      // For simplicity, we pick the primary command based on which params are set.
       const {
         nodeId,
         horizontalSizing,
@@ -570,32 +585,41 @@ const tools: ToolDef[] = [
         layoutAlign,
         layoutGrow,
         positioning,
-      } = params as Record<string, unknown>;
+      } = params;
 
-      // Priority: positioning > sizing > min/max > align
+      // Each group maps to a different command, so only one may be set per call.
+      const isSizing = horizontalSizing !== undefined || verticalSizing !== undefined;
+      const isMinMax = [minWidth, maxWidth, minHeight, maxHeight].some((v) => v !== undefined);
+      const isAlign = layoutAlign !== undefined || layoutGrow !== undefined;
+      assertOneGroup({
+        positioning: positioning !== undefined,
+        sizing: isSizing,
+        'min/max size': isMinMax,
+        align: isAlign,
+      });
+
       if (positioning !== undefined) {
         return { command: 'set_layout_positioning', params: { nodeId, positioning } };
       }
-      if (horizontalSizing !== undefined || verticalSizing !== undefined) {
+      if (isSizing) {
         return {
           command: 'set_layout_sizing',
           params: { nodeId, horizontal: horizontalSizing, vertical: verticalSizing },
         };
       }
-      if (minWidth !== undefined || maxWidth !== undefined || minHeight !== undefined || maxHeight !== undefined) {
+      if (isMinMax) {
         return { command: 'set_min_max_size', params: { nodeId, minWidth, maxWidth, minHeight, maxHeight } };
       }
-      if (layoutAlign !== undefined || layoutGrow !== undefined) {
+      if (isAlign) {
         return { command: 'set_layout_align', params: { nodeId, layoutAlign, layoutGrow } };
       }
-      // fallback
-      return { command: 'set_layout_sizing', params: { nodeId } };
+      throw new Error('No layout parameters supplied. Set one of: positioning, sizing, min/max size, or align.');
     },
     type: 'write',
     supportsBatch: true,
   },
 
-  // ==================== Node Hierarchy (merged 3→1) ====================
+  // Node Hierarchy
   {
     name: 'pilot_move_child',
     description: 'Append/insert/reorder child in parent [WRITE]',
@@ -606,7 +630,7 @@ const tools: ToolDef[] = [
       reorder: z.boolean().optional().describe('Reorder existing child'),
     }),
     commandResolver: (params) => {
-      const { parentId, childId, index, reorder } = params as Record<string, unknown>;
+      const { parentId, childId, index, reorder } = params;
       if (reorder) {
         return { command: 'reorder_child', params: { parentId, childId, index: index ?? 0 } };
       }
@@ -618,7 +642,7 @@ const tools: ToolDef[] = [
     type: 'write',
   },
 
-  // ==================== Instance Operations ====================
+  // Instance Operations
   {
     name: 'pilot_detach_instance',
     description: 'Detach instance from component [WRITE]',
@@ -648,7 +672,7 @@ const tools: ToolDef[] = [
     type: 'write',
   },
 
-  // ==================== Additional Properties ====================
+  // Additional Properties
   {
     name: 'pilot_set_clips_content',
     description: 'Set frame clips content [WRITE] [BATCH]',
@@ -696,7 +720,7 @@ const tools: ToolDef[] = [
     type: 'write',
   },
 
-  // ==================== Variable Binding (merged 4→1) ====================
+  // Variable Binding
   {
     name: 'pilot_bind_variable',
     description: 'Bind variable to property/paint/effect/grid [WRITE]',
@@ -740,7 +764,7 @@ const tools: ToolDef[] = [
     type: 'write',
   },
 
-  // ==================== Component Properties ====================
+  // Component Properties
   {
     name: 'pilot_set_component_properties',
     description: 'Set instance properties [WRITE]',
@@ -752,7 +776,7 @@ const tools: ToolDef[] = [
     type: 'write',
   },
 
-  // ==================== Export Settings ====================
+  // Export Settings
   {
     name: 'pilot_set_export_settings',
     description: 'Set export settings [WRITE]',
@@ -775,7 +799,7 @@ const tools: ToolDef[] = [
     type: 'write',
   },
 
-  // ==================== Prototype Interactions ====================
+  // Prototype Interactions
   {
     name: 'pilot_set_reactions',
     description: 'Set prototype reactions [WRITE]',
@@ -787,7 +811,7 @@ const tools: ToolDef[] = [
     type: 'write',
   },
 
-  // ==================== Variable Creation ====================
+  // Variable Creation
   {
     name: 'pilot_create_variable_collection',
     description: 'Create variable collection [WRITE]',
@@ -829,7 +853,7 @@ const tools: ToolDef[] = [
     type: 'write',
   },
 
-  // ==================== Team Library (merged imports into reading-tools) ====================
+  // Team Library
   {
     name: 'pilot_import_style_by_key',
     description: 'Import style by key [WRITE]',
@@ -849,7 +873,7 @@ const tools: ToolDef[] = [
     type: 'write',
   },
 
-  // ==================== Combine As Variants ====================
+  // Combine As Variants
   {
     name: 'pilot_combine_as_variants',
     description: 'Combine components as variants [WRITE]',
@@ -860,7 +884,7 @@ const tools: ToolDef[] = [
     type: 'write',
   },
 
-  // ==================== Style Ordering (merged 4→1) ====================
+  // Style Ordering
   {
     name: 'pilot_move_style',
     description: 'Reorder style in list [WRITE]',
@@ -884,7 +908,7 @@ const tools: ToolDef[] = [
     type: 'write',
   },
 
-  // ==================== Utility ====================
+  // Utility
   {
     name: 'pilot_create_solid_paint',
     description: 'Create solid paint object [WRITE]',
@@ -896,7 +920,7 @@ const tools: ToolDef[] = [
     type: 'write',
   },
 
-  // ==================== Event Subscription (merged 2→1) ====================
+  // Event Subscription
   {
     name: 'pilot_event',
     description: 'Subscribe/unsubscribe to events [WRITE]',
@@ -913,7 +937,7 @@ const tools: ToolDef[] = [
     type: 'write',
   },
 
-  // ==================== Image Fill/Filters ====================
+  // Image Fill/Filters
   {
     name: 'pilot_set_image_fill',
     description: 'Set image fill on node (by hash, base64, or URL) [WRITE]',

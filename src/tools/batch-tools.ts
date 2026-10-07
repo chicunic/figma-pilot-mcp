@@ -2,8 +2,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { sendCommand } from '../utils/ws-bridge.ts';
 
-// ==================== Types ====================
-
+// Types
 interface BatchError {
   index: number;
   command: string;
@@ -18,18 +17,18 @@ interface BatchResponse {
   total: number;
 }
 
-// ==================== Schema ====================
-
+// Schema
 const batchCommandSchema = z.object({
   command: z.string().describe("Command name (e.g., 'create_frame', 'set_fill_color')"),
   params: z
     .record(z.string(), z.unknown())
-    .describe('Command parameters. Use $0, $1, etc. to reference previous results'),
+    .describe(
+      'Command parameters. References must occupy the entire value: $0.id or $0.children.0.id; no interpolation or bracket syntax',
+    ),
 });
 
-// ==================== Reference Resolution ====================
-
-function resolveValue(value: unknown, results: unknown[]): unknown {
+// Reference Resolution
+export function resolveValue(value: unknown, results: unknown[]): unknown {
   if (typeof value === 'string') {
     const match = value.match(/^\$(\d+)(\..*)?$/);
     if (match) {
@@ -59,17 +58,13 @@ function resolveValue(value: unknown, results: unknown[]): unknown {
   }
 
   if (value && typeof value === 'object') {
-    const resolved: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(value)) {
-      resolved[k] = resolveValue(v, results);
-    }
-    return resolved;
+    return resolveReferences(value as Record<string, unknown>, results);
   }
 
   return value;
 }
 
-function resolveReferences(params: Record<string, unknown>, results: unknown[]): Record<string, unknown> {
+export function resolveReferences(params: Record<string, unknown>, results: unknown[]): Record<string, unknown> {
   const resolved: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(params)) {
     resolved[key] = resolveValue(value, results);
@@ -77,15 +72,16 @@ function resolveReferences(params: Record<string, unknown>, results: unknown[]):
   return resolved;
 }
 
-// ==================== Registration ====================
-
+// Registration
 export function registerBatchTools(server: McpServer): void {
-  server.tool(
+  server.registerTool(
     'pilot_batch',
-    'Execute multiple commands in sequence. Use $N to reference previous result (e.g., $0.id). [WRITE]',
     {
-      commands: z.array(batchCommandSchema).min(1).max(20).describe('Commands to execute in order'),
-      stopOnError: z.boolean().default(true).describe('Stop execution on first error'),
+      description: 'Execute multiple commands in sequence. Use $N to reference previous result (e.g., $0.id). [WRITE]',
+      inputSchema: {
+        commands: z.array(batchCommandSchema).min(1).max(20).describe('Commands to execute in order'),
+        stopOnError: z.boolean().default(true).describe('Stop execution on first error'),
+      },
     },
     async ({ commands, stopOnError }) => {
       const results: unknown[] = [];
@@ -93,22 +89,23 @@ export function registerBatchTools(server: McpServer): void {
 
       for (let i = 0; i < commands.length; i++) {
         const cmd = commands[i]!;
-        const resolvedParams = resolveReferences(cmd.params, results);
+        let error: string;
 
         try {
+          const resolvedParams = resolveReferences(cmd.params, results);
           const result = await sendCommand(cmd.command, resolvedParams);
           if (result.success) {
             results.push(result.result);
-          } else {
-            errors.push({ index: i, command: cmd.command, error: result.error || 'Unknown error' });
-            if (stopOnError) break;
-            results.push(null);
+            continue;
           }
+          error = result.error || 'Unknown error';
         } catch (err) {
-          errors.push({ index: i, command: cmd.command, error: (err as Error).message });
-          if (stopOnError) break;
-          results.push(null);
+          error = (err as Error).message;
         }
+
+        errors.push({ index: i, command: cmd.command, error });
+        results.push(null);
+        if (stopOnError) break;
       }
 
       const responseData: BatchResponse = {
@@ -121,7 +118,7 @@ export function registerBatchTools(server: McpServer): void {
 
       return {
         content: [{ type: 'text', text: JSON.stringify(responseData) }],
-        isError: errors.length > 0 && stopOnError,
+        isError: errors.length > 0,
       };
     },
   );

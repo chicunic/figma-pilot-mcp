@@ -2,16 +2,14 @@ import { config } from '../config/index.ts';
 import type { FigmaCommand, FigmaResponse, PendingRequest } from '../types/index.ts';
 import { logger } from './logger.ts';
 
-// ==================== State ====================
-
+// State
 let ws: WebSocket | null = null;
 let mcpChannel: string | null = null;
 const pendingRequests = new Map<string, PendingRequest>();
 let reconnectTimer: Timer | null = null;
 
-// ==================== Connection ====================
-
-function getWsUrl(): string {
+// Connection
+export function getWebSocketUrl(): string {
   return `ws://${config.socketHost}:${config.socketPort}`;
 }
 
@@ -19,30 +17,44 @@ function handleMessage(event: MessageEvent): void {
   try {
     const data = JSON.parse(event.data as string);
 
-    if (data.type === 'broadcast' && data.channel === mcpChannel && data.message) {
-      const response = data.message as FigmaResponse;
-      const pending = pendingRequests.get(response.id);
-      if (pending) {
-        clearTimeout(pending.timeout);
-        pendingRequests.delete(response.id);
-        pending.resolve(response);
-      }
-    } else if (data.type === 'ping') {
+    if (data.type === 'ping') {
       ws?.send(JSON.stringify({ type: 'pong' }));
+      return;
+    }
+    if (data.type !== 'broadcast' || data.channel !== mcpChannel || !data.message) return;
+
+    const response = data.message as FigmaResponse;
+    if (typeof response.success !== 'boolean') return;
+    const pending = pendingRequests.get(response.id);
+    if (pending) {
+      clearTimeout(pending.timeout);
+      pendingRequests.delete(response.id);
+      pending.resolve(response);
     }
   } catch (err) {
     logger.error('Failed to parse WS message', err);
   }
 }
 
+function rejectAllPending(reason: string): void {
+  for (const pending of pendingRequests.values()) {
+    clearTimeout(pending.timeout);
+    pending.reject(new Error(reason));
+  }
+  pendingRequests.clear();
+}
+
 export function connectWsClient(): Promise<void> {
   return new Promise((resolve, reject) => {
-    const url = getWsUrl();
+    const url = getWebSocketUrl();
     logger.info(`Connecting to external WebSocket server at ${url}`);
 
     ws = new WebSocket(url);
 
     ws.onopen = () => {
+      if (mcpChannel) {
+        ws?.send(JSON.stringify({ type: 'join', channel: mcpChannel }));
+      }
       logger.info('Connected to external WebSocket server');
       resolve();
     };
@@ -52,6 +64,7 @@ export function connectWsClient(): Promise<void> {
     ws.onclose = () => {
       logger.warn('WebSocket connection closed');
       ws = null;
+      rejectAllPending('WebSocket connection closed.');
       // Auto-reconnect after 3s
       if (!reconnectTimer) {
         reconnectTimer = setTimeout(() => {
@@ -78,17 +91,13 @@ export function stopWsClient(): void {
     ws.close();
     ws = null;
   }
+  rejectAllPending('WebSocket client stopped.');
+  mcpChannel = null;
 }
 
-// ==================== MCP Client Functions ====================
-
-export function getWebSocketUrl(): string {
-  return getWsUrl();
-}
-
+// MCP Client Functions
 export function isConnected(): boolean {
-  if (!mcpChannel || !ws || ws.readyState !== WebSocket.OPEN) return false;
-  return true;
+  return Boolean(mcpChannel && ws?.readyState === WebSocket.OPEN);
 }
 
 export function getChannel(): string | null {
@@ -96,6 +105,7 @@ export function getChannel(): string | null {
 }
 
 export function connectToFigma(channel: string): void {
+  if (mcpChannel && mcpChannel !== channel) disconnect();
   mcpChannel = channel;
 
   if (ws && ws.readyState === WebSocket.OPEN) {
@@ -110,16 +120,17 @@ export function disconnect(): void {
     ws.send(JSON.stringify({ type: 'leave', channel: mcpChannel }));
   }
   mcpChannel = null;
+  rejectAllPending('MCP disconnected from channel.');
   logger.info('MCP disconnected from channel');
 }
 
 export function sendCommand(command: string, params: Record<string, unknown> = {}): Promise<FigmaResponse> {
   if (!mcpChannel) {
-    throw new Error('Not connected to Figma. Use pilot_connect first.');
+    return Promise.reject(new Error('Not connected to Figma. Use pilot_connect first.'));
   }
 
   if (!ws || ws.readyState !== WebSocket.OPEN) {
-    throw new Error('WebSocket not connected to server.');
+    return Promise.reject(new Error('WebSocket not connected to server.'));
   }
 
   const id = crypto.randomUUID();

@@ -1,10 +1,9 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { type ZodRawShape, z } from 'zod';
-import { formatErrorResponse, parsePluginError } from '../utils/errors.ts';
+import { ErrorCode, formatErrorResponse, parsePluginError } from '../utils/errors.ts';
 import { sendCommand } from '../utils/ws-bridge.ts';
 
-// ==================== Types ====================
-
+// Types
 type TransformFn = (params: Record<string, unknown>) => Record<string, unknown>;
 
 export interface ToolDef {
@@ -28,9 +27,8 @@ interface BatchResult {
   count: { total: number; success: number; failed: number };
 }
 
-// ==================== Helpers ====================
-
-function pickFields(obj: Record<string, unknown>, fields: string[]): Record<string, unknown> {
+// Helpers
+export function pickFields(obj: Record<string, unknown>, fields: string[]): Record<string, unknown> {
   const result: Record<string, unknown> = {};
   for (const field of fields) {
     if (field in obj) {
@@ -61,8 +59,8 @@ async function executeBatchOperation(
 
   for (const nodeId of nodeIds) {
     const singleParams = { ...restParams, nodeId };
-    const { command, params: resolvedParams } = resolveCommand(tool, singleParams);
     try {
+      const { command, params: resolvedParams } = resolveCommand(tool, singleParams);
       const result = await sendCommand(command, resolvedParams);
       if (result.success) {
         results.push(result.result);
@@ -84,7 +82,11 @@ async function executeBatchOperation(
 
 function buildExtendedSchema(tool: ToolDef): Record<string, z.ZodTypeAny> {
   const extendedShape = { ...tool.schema.shape } as Record<string, z.ZodTypeAny>;
-  extendedShape.fields = z.array(z.string()).optional().describe('Fields to return (reduces response size)');
+
+  // Field filtering applies only to read tools.
+  if (tool.type === 'read') {
+    extendedShape.fields = z.array(z.string()).optional().describe('Fields to return (reduces response size)');
+  }
 
   if (tool.supportsBatch && 'nodeId' in tool.schema.shape) {
     extendedShape.nodeId = z
@@ -95,8 +97,7 @@ function buildExtendedSchema(tool: ToolDef): Record<string, z.ZodTypeAny> {
   return extendedShape;
 }
 
-// ==================== Registration ====================
-
+// Registration
 export function registerTool(server: McpServer, tool: ToolDef): void {
   const extendedShape = buildExtendedSchema(tool);
 
@@ -107,10 +108,24 @@ export function registerTool(server: McpServer, tool: ToolDef): void {
 
     if (isBatchNodes) {
       const nodeIds = nodeIdValue as string[];
+
+      // Empty batches are parameter errors.
+      if (nodeIds.length === 0) {
+        return {
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify({ error: true, code: ErrorCode.INVALID_PARAMS, message: 'nodeId array is empty.' }),
+            },
+          ],
+          isError: true,
+        };
+      }
+
       const responseData = await executeBatchOperation(tool, nodeIds, restParams);
       return {
         content: [{ type: 'text', text: JSON.stringify(responseData) }],
-        isError: nodeIds.length > 0 && responseData.count.success === 0,
+        isError: responseData.count.success === 0,
       };
     }
 

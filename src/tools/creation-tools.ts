@@ -4,7 +4,7 @@ import { colorSchema, parseColor, type RGBAInput } from '../utils/color.ts';
 import { registerToolsFromDefs, type ToolDef } from './registry.ts';
 
 const tools: ToolDef[] = [
-  // ==================== Shape Creation (merged 7→1) ====================
+  // Shape Creation
   {
     name: 'pilot_create_shape',
     description: 'Create shape: frame/rect/ellipse/polygon/star/line/vector [WRITE]',
@@ -51,10 +51,10 @@ const tools: ToolDef[] = [
     type: 'write',
   },
 
-  // ==================== Text ====================
+  // Text
   {
     name: 'pilot_create_text',
-    description: 'Create text node [WRITE]',
+    description: 'Create a text layer with content, font, and size [WRITE]',
     schema: z.object({
       characters: z.string().default('').describe('Text content'),
       x: z.number().default(0).describe('X'),
@@ -68,10 +68,10 @@ const tools: ToolDef[] = [
     type: 'write',
   },
 
-  // ==================== Components ====================
+  // Components
   {
     name: 'pilot_create_component',
-    description: 'Create empty component [WRITE]',
+    description: 'Create a new empty component [WRITE]',
     schema: z.object({
       name: z.string().optional().describe('Name'),
       x: z.number().default(0).describe('X'),
@@ -85,7 +85,7 @@ const tools: ToolDef[] = [
   },
   {
     name: 'pilot_create_component_from_node',
-    description: 'Convert node to component [WRITE]',
+    description: 'Convert an existing node into a reusable component [WRITE]',
     schema: z.object({
       nodeId: z.string().describe('Node ID'),
     }),
@@ -94,7 +94,7 @@ const tools: ToolDef[] = [
   },
   {
     name: 'pilot_create_instance',
-    description: 'Create component instance [WRITE]',
+    description: 'Create / place an instance of a component [WRITE]',
     schema: z.object({
       componentKey: z.string().describe('Component key'),
       x: z.number().default(0).describe('X'),
@@ -105,10 +105,10 @@ const tools: ToolDef[] = [
     type: 'write',
   },
 
-  // ==================== Pages and Structure ====================
+  // Pages and Structure
   {
     name: 'pilot_create_page',
-    description: 'Create new page [WRITE]',
+    description: 'Create a new page in the document [WRITE]',
     schema: z.object({
       name: z.string().optional().describe('Page name'),
     }),
@@ -117,7 +117,7 @@ const tools: ToolDef[] = [
   },
   {
     name: 'pilot_create_section',
-    description: 'Create section [WRITE]',
+    description: 'Create a section container [WRITE]',
     schema: z.object({
       name: z.string().optional().describe('Name'),
       x: z.number().default(0).describe('X'),
@@ -143,10 +143,10 @@ const tools: ToolDef[] = [
     type: 'write',
   },
 
-  // ==================== Advanced Creation ====================
+  // Advanced Creation
   {
     name: 'pilot_create_from_svg',
-    description: 'Create node from SVG string [WRITE]',
+    description: 'Import / create a node from an SVG string [WRITE]',
     schema: z.object({
       svg: z.string().describe('SVG string'),
       name: z.string().optional().describe('Name'),
@@ -158,7 +158,7 @@ const tools: ToolDef[] = [
     type: 'write',
   },
 
-  // ==================== Image Creation (merged 2→1) ====================
+  // Image Creation
   {
     name: 'pilot_create_image',
     description: 'Create image from base64 or URL [WRITE]',
@@ -186,7 +186,7 @@ const tools: ToolDef[] = [
         .describe('Image filters'),
     }),
     commandResolver: (params) => {
-      const { base64, url, ...rest } = params as Record<string, unknown>;
+      const { base64, url, ...rest } = params;
       if (url) {
         return { command: 'create_image_from_url', params: { url, ...rest } };
       }
@@ -203,7 +203,7 @@ const tools: ToolDef[] = [
     type: 'write',
   },
 
-  // ==================== Table ====================
+  // Table
   {
     name: 'pilot_create_table',
     description: 'Create table (FigJam) [WRITE]',
@@ -219,7 +219,7 @@ const tools: ToolDef[] = [
     type: 'write',
   },
 
-  // ==================== FigJam ====================
+  // FigJam
   {
     name: 'pilot_create_sticky',
     description: 'Create FigJam sticky note [WRITE]',
@@ -313,7 +313,7 @@ const tools: ToolDef[] = [
     },
   },
 
-  // ==================== Node Tree ====================
+  // Node Tree
   {
     name: 'pilot_create_node_tree',
     description: 'Create nested node tree in one call [WRITE]',

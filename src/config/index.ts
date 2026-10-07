@@ -14,5 +14,5 @@ export const config: ServerConfig = {
   socketPort: parseIntWithDefault(process.env.FIGMA_WS_PORT, 3846),
   socketHost: process.env.FIGMA_WS_HOST || 'localhost',
   requestTimeout: parseIntWithDefault(process.env.FIGMA_REQUEST_TIMEOUT, 30000),
-  mode: (process.env.FIGMA_PILOT_MODE || 'write-only') as ToolMode,
+  mode: (process.env.FIGMA_PILOT_MODE || 'read-write') as ToolMode,
 };

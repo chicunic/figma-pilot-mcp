@@ -1,8 +1,7 @@
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-// ==================== ANSI Colors ====================
-
+// ANSI Colors
 const esc = (code: string) => `\x1b[${code}m`;
 const reset = esc('0');
 
@@ -14,15 +13,13 @@ export const fmt = {
   dim: (s: string) => `${esc('2')}${s}${reset}`,
 };
 
-// ==================== Output Helpers ====================
-
+// Output Helpers
 export const ok = (msg: string) => console.log(`  ${fmt.green('✔')} ${msg}`);
 export const fail = (msg: string) => console.log(`  ${fmt.red('✘')} ${msg}`);
 export const warn = (msg: string) => console.log(`  ${fmt.yellow('!')} ${msg}`);
 export const info = (msg: string) => console.log(`  ${fmt.dim('·')} ${msg}`);
 
-// ==================== Check Functions ====================
-
+// Check Functions
 export async function checkBunVersion(): Promise<boolean> {
   try {
     const proc = Bun.spawn(['bun', '--version'], { stdout: 'pipe', stderr: 'pipe' });
