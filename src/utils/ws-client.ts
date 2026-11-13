@@ -44,29 +44,38 @@ function rejectAllPending(reason: string): void {
   pendingRequests.clear();
 }
 
-export function connectWsClient(): Promise<void> {
+export function connectWsClient({
+  channel = mcpChannel,
+  reconnect = true,
+  quiet = false,
+}: {
+  channel?: string | null;
+  reconnect?: boolean;
+  quiet?: boolean;
+} = {}): Promise<void> {
   return new Promise((resolve, reject) => {
     const url = getWebSocketUrl();
-    logger.info(`Connecting to external WebSocket server at ${url}`);
+    if (!quiet) logger.info(`Connecting to external WebSocket server at ${url}`);
 
     ws = new WebSocket(url);
+    mcpChannel = channel;
 
     ws.onopen = () => {
       if (mcpChannel) {
         ws?.send(JSON.stringify({ type: 'join', channel: mcpChannel }));
       }
-      logger.info('Connected to external WebSocket server');
+      if (!quiet) logger.info('Connected to external WebSocket server');
       resolve();
     };
 
     ws.onmessage = handleMessage;
 
     ws.onclose = () => {
-      logger.warn('WebSocket connection closed');
+      if (!quiet) logger.warn('WebSocket connection closed');
       ws = null;
       rejectAllPending('WebSocket connection closed.');
       // Auto-reconnect after 3s
-      if (!reconnectTimer) {
+      if (reconnect && !reconnectTimer) {
         reconnectTimer = setTimeout(() => {
           reconnectTimer = null;
           connectWsClient().catch((err) => logger.error('Reconnect failed', err));
@@ -75,7 +84,7 @@ export function connectWsClient(): Promise<void> {
     };
 
     ws.onerror = (err) => {
-      logger.error('WebSocket connection error', err);
+      if (!quiet) logger.error('WebSocket connection error', err);
       reject(new Error(`Failed to connect to WebSocket server at ${url}`));
     };
   });

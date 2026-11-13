@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { resolveReferences, resolveValue } from './batch-tools.ts';
+import { resolveReferences, resolveValue } from '../commands/batch.ts';
 
 const first = { id: '1:10', name: 'Card', children: [{ id: '1:11' }, { id: '1:12' }] };
 const second = { id: '1:20', name: 'Title' };

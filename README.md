@@ -90,22 +90,22 @@ Once connected, drive it in plain language — the agent picks the tools. A few 
 
 `pilot_batch` runs commands in sequence and lets later steps reference earlier results with `$N`:
 
-```jsonc
+```json
 {
   "commands": [
     {
       "command": "create_frame",
-      "params": { "name": "Card", "width": 300, "height": 200 },
+      "params": { "name": "Card", "width": 300, "height": 200 }
     },
     {
       "command": "create_text",
-      "params": { "parentId": "$0.id", "characters": "Title" },
+      "params": { "parentId": "$0.id", "characters": "Title" }
     },
     {
       "command": "set_auto_layout",
-      "params": { "nodeId": "$0.id", "mode": "VERTICAL" },
-    },
-  ],
+      "params": { "nodeId": "$0.id", "mode": "VERTICAL" }
+    }
+  ]
 }
 ```
 
@@ -122,6 +122,30 @@ Read tools accept a `fields` array to cut response size — useful when a node h
 ```jsonc
 { "nodeId": "1:23", "fields": ["id", "name", "width", "height"] }
 ```
+
+### Run commands directly from the terminal
+
+Start the relay in one terminal, then open Figma Pilot in Figma Desktop and click **Connect**.
+
+```bash
+bun run src/cli.ts start --mode=ws
+```
+
+In another terminal, set `FIGMA_PILOT_CHANNEL` to the channel shown in the plugin, or pass `--channel` on each call.
+
+```bash
+export FIGMA_PILOT_CHANNEL=figma-pilot-abc123
+bun run src/cli.ts selection
+bun run src/cli.ts batch --file changes.json
+```
+
+The commands use the relay directly, so you can call them from a script or an agent with shell access without starting an MCP server.
+The installed `figma-pilot` executable accepts the same commands.
+`selection` prints the selected node count and each node's `id`, `name`, and `type` as compact JSON.
+`batch` accepts the same JSON payload as `pilot_batch`, including `$N` references, and prints its result as JSON.
+You can save the [batch example](#chaining-commands) as `changes.json` to try it.
+Use `--file -` to read strict JSON from stdin.
+The batch exits with status 1 if any step fails, and the JSON still includes the results of the steps already executed.
 
 ## Configure Your AI Agent
 

@@ -10,11 +10,13 @@ const HELP = `
     figma-pilot <command> [options]
 
   Commands:
-    init      Install dependencies and build the plugin
-    build     Build the Figma plugin
-    start     Start the server (--mode=all|mcp|ws)
-    doctor    Run diagnostics checks
-    help      Show this help message
+    init       Install dependencies and build the plugin
+    build      Build the Figma plugin
+    start      Start the server (--mode=all|mcp|ws)
+    doctor     Run diagnostics checks
+    selection  Read selected nodes from the running relay
+    batch      Run a batch from a JSON file or stdin
+    help       Show this help message
 
   Options:
     --version  Show version
@@ -62,6 +64,14 @@ const commands: Record<string, () => Promise<void>> = {
     const passed = await doctor();
     process.exit(passed ? 0 : 1);
   },
+  async selection() {
+    const { runCanvasCommand } = await import('./cli/canvas.ts');
+    process.exitCode = await runCanvasCommand('selection', process.argv.slice(3));
+  },
+  async batch() {
+    const { runCanvasCommand } = await import('./cli/canvas.ts');
+    process.exitCode = await runCanvasCommand('batch', process.argv.slice(3));
+  },
 };
 
 const handler = commands[command];
@@ -72,6 +82,6 @@ if (!handler) {
 }
 
 handler().catch((error) => {
-  console.error(error);
+  console.error(error instanceof Error ? error.message : String(error));
   process.exit(1);
 });

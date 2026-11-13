@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test';
+import { resolve } from 'node:path';
 import { config } from '../config/index.ts';
 import * as relay from './websocket.ts';
 import * as wsClient from './ws-client.ts';
@@ -115,6 +116,74 @@ describe('WebSocket lifecycle', () => {
     wsClient.disconnect();
     expect(await pending).toBe('MCP disconnected from channel.');
     expect(wsClient.isConnected()).toBe(false);
+  });
+
+  test('CLI reads a compact selection and runs a batch through the relay without MCP', async () => {
+    start();
+    const socket = await plugin();
+    await new Promise<void>((resolve) => {
+      socket.onmessage = (event) => {
+        if (JSON.parse(event.data as string).type === 'pong') resolve();
+      };
+      socket.send(JSON.stringify({ type: 'ping' }));
+    });
+
+    const calls: { command: string; params: Record<string, unknown> }[] = [];
+    socket.onmessage = (event) => {
+      const data = JSON.parse(event.data as string);
+      if (data.type !== 'broadcast' || typeof data.message.command !== 'string') return;
+      const { id, command, params } = data.message;
+      calls.push({ command, params });
+      const result =
+        command === 'get_selection'
+          ? { count: 1, nodes: [{ id: '1:23', name: 'Card', type: 'FRAME', width: 300 }] }
+          : { id: params.nodeId ?? '1:24' };
+      const response =
+        command === 'set_name' ? { id, success: false, error: 'Node is locked' } : { id, success: true, result };
+      socket.send(JSON.stringify({ type: 'broadcast', channel: data.channel, message: response }));
+    };
+
+    async function run(args: string[], input?: string) {
+      const proc = Bun.spawn([process.execPath, resolve(import.meta.dir, '../cli.ts'), ...args], {
+        env: { ...process.env, FIGMA_PILOT_CHANNEL: 'test-channel', FIGMA_WS_PORT: String(config.socketPort) },
+        stdin: input === undefined ? 'ignore' : new Blob([input]),
+        stdout: 'pipe',
+        stderr: 'pipe',
+      });
+      const [code, stdout, stderr] = await Promise.all([
+        proc.exited,
+        new Response(proc.stdout).text(),
+        new Response(proc.stderr).text(),
+      ]);
+      expect(stderr).toBe('');
+      return { code, output: JSON.parse(stdout) };
+    }
+
+    expect(await run(['selection'])).toEqual({
+      code: 0,
+      output: { count: 1, nodes: [{ id: '1:23', name: 'Card', type: 'FRAME' }] },
+    });
+
+    const commands = [
+      { command: 'create_frame', params: { name: 'Card' } },
+      { command: 'set_name', params: { nodeId: '$0.id', name: 'New name' } },
+      { command: 'get_selection', params: {} },
+    ];
+    expect(await run(['batch', '--file', '-'], JSON.stringify({ commands }))).toEqual({
+      code: 1,
+      output: {
+        success: false,
+        results: [{ id: '1:24' }, null],
+        errors: [{ index: 1, command: 'set_name', error: 'Node is locked' }],
+        executed: 2,
+        total: 3,
+      },
+    });
+    expect(calls).toEqual([
+      { command: 'get_selection', params: {} },
+      { command: 'create_frame', params: { name: 'Card' } },
+      { command: 'set_name', params: { nodeId: '1:24', name: 'New name' } },
+    ]);
   });
 
   test('client reconnect rejoins its channel and resumes command delivery', async () => {
