@@ -11,6 +11,8 @@
     "start:ws": "bun run src/server.ts --mode=ws",
     "start:mcp": "bun run src/server.ts --mode=mcp",
     "build": "bunx esbuild src/plugin/code.ts --bundle --outfile=dist/plugin/code.js --target=es2018 --format=iife && cp src/plugin/manifest.json src/plugin/ui.html dist/plugin/",
+    "build:cli": "bun build --compile src/cli.ts --outfile dist/figma-pilot",
+    "package:release": "bun run build && bun run build:cli && tar -czf dist/figma-pilot-$(uname -s)-$(uname -m).tar.gz -C dist figma-pilot plugin -C \"$PWD\" .agents/skills/figma-pilot README.md LICENSE",
     "test": "bun test",
     "check": "tsc6 --noEmit && tsc6 -p src/plugin/tsconfig.json && biome check src && bun test",
     "fix": "biome check src --write"
@@ -33,7 +35,7 @@
   "bugs": {
     "url": "https://github.com/chicunic/figma-pilot-mcp/issues"
   },
-  "packageManager": "bun@1.4.2",
+  "packageManager": "bun@1.4.5",
   "bin": {
     "figma-pilot": "src/cli.ts"
   },
@@ -48,13 +50,13 @@
     "LICENSE"
   ],
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.32.1",
-    "zod": "^4.6.5"
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.5.15",
-    "@figma/plugin-typings": "^1.141.0",
-    "@types/bun": "^1.4.2",
+    "@biomejs/biome": "^2.6.9",
+    "@figma/plugin-typings": "^1.143.0",
+    "@types/bun": "^1.4.5",
     "esbuild": "^0.28.2",
     "typescript": "npm:@typescript/typescript6@^6.0.2"
   }

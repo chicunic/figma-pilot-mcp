@@ -1,39 +1,75 @@
+import type { PluginCommand } from '../commands/catalog.ts';
+import { type ChildrenPagePosition, MAX_CHILDREN_PAGE_SIZE } from '../types/children.ts';
+import { readNodeLinks } from './links.ts';
 import type { CommandHandler, NodeInfo } from './shared.ts';
 import { getSceneNode, getTopFrame, matchName, serializeNode } from './shared.ts';
 
-export const readingHandlers: Record<string, CommandHandler> = {
+function getFields(params: Record<string, unknown>): Set<unknown> | undefined {
+  return Array.isArray(params.fields) ? new Set(params.fields) : undefined;
+}
+
+function serializeNodeDetails(
+  node: BaseNode,
+  fields?: Set<unknown>,
+  includeCornerDetails = false,
+): Record<string, unknown> {
+  const wanted = (field: string) => !fields || fields.has(field);
+  const info: Record<string, unknown> = { ...serializeNode(node, true) };
+  if (wanted('fills') && 'fills' in node) info.fills = node.fills;
+  if (wanted('strokes') && 'strokes' in node) info.strokes = node.strokes;
+  if (wanted('strokeWeight') && 'strokeWeight' in node) info.strokeWeight = node.strokeWeight;
+  if (wanted('cornerRadius') && 'cornerRadius' in node) {
+    if (node.cornerRadius === figma.mixed && includeCornerDetails && 'topLeftRadius' in node) {
+      const corners = node as RectangleCornerMixin;
+      info.cornerRadius = {
+        topLeft: corners.topLeftRadius,
+        topRight: corners.topRightRadius,
+        bottomLeft: corners.bottomLeftRadius,
+        bottomRight: corners.bottomRightRadius,
+      };
+    } else {
+      info.cornerRadius = node.cornerRadius;
+    }
+  }
+  if (wanted('characters') && 'characters' in node) info.characters = node.characters;
+  if (wanted('fontSize') && 'fontSize' in node) info.fontSize = node.fontSize;
+  if (wanted('fontName') && 'fontName' in node) info.fontName = node.fontName;
+  if (wanted('effects') && 'effects' in node) info.effects = node.effects;
+  if (wanted('constraints') && 'constraints' in node) info.constraints = node.constraints;
+  if (wanted('layoutMode') && 'layoutMode' in node) info.layoutMode = node.layoutMode;
+  if (wanted('childCount') && 'children' in node) info.childCount = node.children.length;
+  if (wanted('absoluteBoundingBox') && 'absoluteBoundingBox' in node)
+    info.absoluteBoundingBox = node.absoluteBoundingBox;
+  if ((wanted('relativeTransform') || wanted('localPosition')) && 'relativeTransform' in node) {
+    info.relativeTransform = node.relativeTransform;
+    const transform = node.relativeTransform as Transform;
+    info.localPosition = { x: transform[0][2], y: transform[1][2] };
+  }
+
+  return Object.fromEntries(
+    Object.entries(info).filter(
+      ([key, value]) => typeof value !== 'symbol' && (wanted(key) || ['id', 'name', 'type'].includes(key)),
+    ),
+  );
+}
+
+export const readingHandlers = {
   // Query Commands
   get_node: async (p) => {
     const node = await figma.getNodeByIdAsync(p.nodeId as string);
     if (!node) throw new Error('Node not found');
 
-    const info: Record<string, unknown> = { ...serializeNode(node, true) };
-    if ('fills' in node) info.fills = node.fills;
-    if ('strokes' in node) info.strokes = node.strokes;
-    if ('strokeWeight' in node) info.strokeWeight = node.strokeWeight;
-    if ('cornerRadius' in node) info.cornerRadius = node.cornerRadius;
-    if ('characters' in node) info.characters = node.characters;
-    if ('fontSize' in node) info.fontSize = node.fontSize;
-    if ('fontName' in node) info.fontName = node.fontName;
-    if ('effects' in node) info.effects = node.effects;
-    if ('constraints' in node) info.constraints = node.constraints;
-    if ('layoutMode' in node) info.layoutMode = node.layoutMode;
-    if ('children' in node) info.childCount = node.children.length;
-    if ('absoluteBoundingBox' in node) info.absoluteBoundingBox = node.absoluteBoundingBox;
-    if ('relativeTransform' in node) {
-      info.relativeTransform = node.relativeTransform;
-      const transform = node.relativeTransform as Transform;
-      info.localPosition = { x: transform[0][2], y: transform[1][2] };
-    }
-
-    return info;
+    return serializeNodeDetails(node, getFields(p), Boolean(p.includeCornerDetails));
   },
 
-  get_selection: async () => {
+  get_node_links: readNodeLinks,
+
+  get_selection: async (p) => {
     const selection = figma.currentPage.selection;
+    const fields = getFields(p);
     return {
       count: selection.length,
-      nodes: selection.map((node) => serializeNode(node, true)),
+      nodes: selection.map((node) => (fields ? serializeNodeDetails(node, fields, true) : serializeNode(node, true))),
     };
   },
 
@@ -87,11 +123,12 @@ export const readingHandlers: Record<string, CommandHandler> = {
 
     const limit = (p.limit as number) || 100;
     const limited = nodes.slice(0, limit);
+    const fields = getFields(p);
 
     return {
       count: nodes.length,
       returned: limited.length,
-      nodes: limited.map((n) => serializeNode(n)),
+      nodes: limited.map((node) => (fields ? serializeNodeDetails(node, fields, true) : serializeNode(node))),
     };
   },
 
@@ -117,6 +154,48 @@ export const readingHandlers: Record<string, CommandHandler> = {
       id: node.id,
       children: getChildrenRecursive(node as ChildrenMixin, 1),
     };
+  },
+
+  get_children_page: async (p) => {
+    const limit = p.limit ?? MAX_CHILDREN_PAGE_SIZE;
+    if (typeof limit !== 'number' || !Number.isInteger(limit) || limit < 1 || limit > MAX_CHILDREN_PAGE_SIZE) {
+      throw new Error(`Children page size must be an integer from 1 to ${MAX_CHILDREN_PAGE_SIZE}.`);
+    }
+
+    const node = await figma.getNodeByIdAsync(p.nodeId as string);
+    if (!node) throw new Error('Node not found');
+
+    const children = 'children' in node ? node.children : [];
+    const after = p.after as ChildrenPagePosition | undefined;
+    const offset = after?.offset ?? 0;
+    const end = children.length - offset;
+    if (
+      after !== undefined &&
+      (!after ||
+        !Number.isSafeInteger(offset) ||
+        offset < 1 ||
+        end < 1 ||
+        after.total !== children.length ||
+        typeof after.lastId !== 'string' ||
+        children[end]?.id !== after.lastId)
+    ) {
+      throw new Error('Stale children cursor. Restart with the first page.');
+    }
+
+    // Figma provides children from back to front.
+    const start = Math.max(0, end - limit);
+    const nodes = children
+      .slice(start, end)
+      .reverse()
+      .map((child) => ({
+        id: child.id,
+        name: child.name,
+        type: child.type,
+        childCount: 'children' in child ? child.children.length : 0,
+      }));
+    const next =
+      start > 0 ? { offset: children.length - start, lastId: children[start]!.id, total: children.length } : null;
+    return { parentId: node.id, nodes, next };
   },
 
   get_top_frame: async (p) => {
@@ -348,4 +427,4 @@ export const readingHandlers: Record<string, CommandHandler> = {
       styles: colors.styles || [],
     };
   },
-};
+} satisfies Partial<Record<PluginCommand, CommandHandler>>;

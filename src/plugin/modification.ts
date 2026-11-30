@@ -1,3 +1,4 @@
+import type { PluginCommand } from '../commands/catalog.ts';
 import type { CommandHandler } from './shared.ts';
 import {
   createImagePaint,
@@ -27,7 +28,7 @@ function createGradientPaint(params: Record<string, unknown>): GradientPaint {
   };
 }
 
-export const modificationHandlers: Record<string, CommandHandler> = {
+export const modificationHandlers = {
   // Modify Commands
   set_fill_color: async (p) => {
     const node = await getNode(p.nodeId as string, 'fills');
@@ -94,7 +95,9 @@ export const modificationHandlers: Record<string, CommandHandler> = {
   },
 
   set_corner_radius: async (p) => {
-    const node = await getNode(p.nodeId as string, 'cornerRadius');
+    const node = await figma.getNodeByIdAsync(p.nodeId as string);
+    if (!node) throw new Error('Node not found');
+    if (!('cornerRadius' in node)) throw new Error(`${node.type} nodes do not support corner radius.`);
     (node as CornerMixin).cornerRadius = p.radius as number;
     return { id: node.id };
   },
@@ -983,4 +986,4 @@ export const modificationHandlers: Record<string, CommandHandler> = {
   get_event_subscriptions: async () => {
     return { subscriptions: eventSubscriptions };
   },
-};
+} satisfies Partial<Record<PluginCommand, CommandHandler>>;

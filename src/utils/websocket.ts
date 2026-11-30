@@ -1,5 +1,6 @@
 import { config } from '../config/index.ts';
 import type { FigmaCommand, FigmaResponse, PendingRequest } from '../types/index.ts';
+import { InFlightRequestError } from './errors.ts';
 import { logger } from './logger.ts';
 
 // Types
@@ -10,9 +11,11 @@ interface ServerWebSocket {
   data: unknown;
 }
 
+type ChannelRole = 'plugin' | 'client' | 'legacy';
+
 interface Client {
   ws: ServerWebSocket;
-  channels: Set<string>;
+  channels: Map<string, ChannelRole>;
   lastPing: number;
 }
 
@@ -23,15 +26,30 @@ const HEARTBEAT_TIMEOUT = 10000;
 // State
 const clients = new Map<ServerWebSocket, Client>();
 const channels = new Map<string, Set<ServerWebSocket>>();
+const plugins = new Map<string, ServerWebSocket>();
 const pendingRequests = new Map<string, PendingRequest>();
 let mcpChannel: string | null = null;
 
 // Channel Management
-function joinChannel(ws: ServerWebSocket, channel: string): void {
+function joinChannel(ws: ServerWebSocket, channel: string, role: ChannelRole): void {
   const client = clients.get(ws);
   if (!client) return;
 
-  client.channels.add(channel);
+  if (role === 'plugin') {
+    const active = plugins.get(channel);
+    const success = !active || active === ws;
+    ws.send(
+      JSON.stringify({
+        type: 'join_result',
+        channel,
+        success,
+        error: success ? undefined : 'A Figma plugin is already connected to this channel.',
+      }),
+    );
+    if (!success) return;
+    plugins.set(channel, ws);
+  }
+  client.channels.set(channel, role);
 
   const channelClients = channels.get(channel) ?? new Set<ServerWebSocket>();
   channelClients.add(ws);
@@ -46,6 +64,11 @@ function leaveChannel(ws: ServerWebSocket, channel: string): void {
 
   client.channels.delete(channel);
   channels.get(channel)?.delete(ws);
+  if (plugins.get(channel) === ws) {
+    plugins.delete(channel);
+    broadcastToChannel(channel, { type: 'plugin_disconnected', channel });
+    if (channel === mcpChannel) rejectAllPending('Figma plugin disconnected.');
+  }
 
   if (channels.get(channel)?.size === 0) {
     channels.delete(channel);
@@ -67,6 +90,21 @@ function broadcastToChannel(channel: string, data: unknown, sender?: ServerWebSo
   }
 }
 
+function commandRecipients(channel: string, sender?: ServerWebSocket): ServerWebSocket[] {
+  const plugin = plugins.get(channel);
+  if (plugin) return plugin !== sender && plugin.readyState === WebSocket.OPEN ? [plugin] : [];
+  return [...(channels.get(channel) ?? [])].filter(
+    (ws) => ws !== sender && ws.readyState === WebSocket.OPEN && clients.get(ws)?.channels.get(channel) === 'legacy',
+  );
+}
+
+function relayCommand(channel: string, message: FigmaCommand, sender?: ServerWebSocket): boolean {
+  const recipients = commandRecipients(channel, sender);
+  const payload = JSON.stringify({ type: 'broadcast', channel, message });
+  for (const recipient of recipients) recipient.send(payload);
+  return recipients.length > 0;
+}
+
 function handleBroadcastResponse(channel: string, message: unknown): void {
   if (channel !== mcpChannel || !message) return;
 
@@ -83,7 +121,7 @@ function handleBroadcastResponse(channel: string, message: unknown): void {
 function rejectAllPending(reason: string): void {
   for (const pending of pendingRequests.values()) {
     clearTimeout(pending.timeout);
-    pending.reject(new Error(reason));
+    pending.reject(new InFlightRequestError(reason));
   }
   pendingRequests.clear();
 }
@@ -94,7 +132,10 @@ function handleMessage(ws: ServerWebSocket, message: string | Buffer): void {
 
     switch (data.type) {
       case 'join':
-        joinChannel(ws, data.channel);
+        if (typeof data.channel === 'string' && data.channel) {
+          const role = data.role === 'plugin' || data.role === 'client' ? data.role : 'legacy';
+          joinChannel(ws, data.channel, role);
+        }
         break;
 
       case 'leave':
@@ -102,10 +143,21 @@ function handleMessage(ws: ServerWebSocket, message: string | Buffer): void {
         break;
 
       case 'message':
-        broadcastToChannel(data.channel, { type: 'broadcast', channel: data.channel, message: data.message }, ws);
+        if (typeof data.message?.id !== 'string' || typeof data.message?.command !== 'string') break;
+        if (!relayCommand(data.channel, data.message, ws)) {
+          ws.send(
+            JSON.stringify({
+              type: 'broadcast',
+              channel: data.channel,
+              message: { id: data.message.id, success: false, error: 'No Figma plugin connected to this channel.' },
+            }),
+          );
+        }
         break;
 
       case 'broadcast':
+        if (plugins.has(data.channel) && plugins.get(data.channel) !== ws) break;
+        if (typeof data.message?.id !== 'string' || typeof data.message?.success !== 'boolean') break;
         handleBroadcastResponse(data.channel, data.message);
         broadcastToChannel(data.channel, data, ws);
         break;
@@ -165,14 +217,14 @@ export function startWebSocketServer(): WebSocketServer {
       },
       websocket: {
         open(ws: ServerWebSocket) {
-          clients.set(ws, { ws, channels: new Set(), lastPing: Date.now() });
+          clients.set(ws, { ws, channels: new Map(), lastPing: Date.now() });
           logger.info('Client connected', { total: clients.size });
         },
         message: handleMessage,
         close(ws: ServerWebSocket) {
           const client = clients.get(ws);
           if (client) {
-            for (const channel of client.channels) {
+            for (const channel of client.channels.keys()) {
               leaveChannel(ws, channel);
             }
             clients.delete(ws);
@@ -199,6 +251,7 @@ export function startWebSocketServer(): WebSocketServer {
         server.stop(true);
         clients.clear();
         channels.clear();
+        plugins.clear();
         mcpChannel = null;
       },
     };
@@ -218,9 +271,7 @@ export function getWebSocketUrl(): string {
 }
 
 export function isConnected(): boolean {
-  if (!mcpChannel) return false;
-  const channelClients = channels.get(mcpChannel);
-  return channelClients ? channelClients.size > 0 : false;
+  return Boolean(mcpChannel && commandRecipients(mcpChannel).length);
 }
 
 export function getChannel(): string | null {
@@ -231,8 +282,7 @@ export function connectToFigma(channel: string): void {
   if (mcpChannel && mcpChannel !== channel) disconnect();
   mcpChannel = channel;
 
-  const channelClients = channels.get(channel);
-  if (!channelClients || channelClients.size === 0) {
+  if (!isConnected()) {
     logger.warn('No Figma plugin connected to channel yet', { channel });
   }
 
@@ -250,8 +300,7 @@ export function sendCommand(command: string, params: Record<string, unknown> = {
     return Promise.reject(new Error('Not connected to Figma. Use pilot_connect first.'));
   }
 
-  const channelClients = channels.get(mcpChannel);
-  if (!channelClients || channelClients.size === 0) {
+  if (!isConnected()) {
     return Promise.reject(new Error('No Figma plugin connected to this channel.'));
   }
 
@@ -261,16 +310,12 @@ export function sendCommand(command: string, params: Record<string, unknown> = {
   return new Promise((resolve, reject) => {
     const timeout = setTimeout(() => {
       pendingRequests.delete(id);
-      reject(new Error(`Command timeout: ${command}`));
+      reject(new InFlightRequestError(`Command timeout: ${command}`));
     }, config.requestTimeout);
 
     pendingRequests.set(id, { resolve, reject, timeout });
 
-    broadcastToChannel(mcpChannel!, {
-      type: 'broadcast',
-      channel: mcpChannel,
-      message: figmaCommand,
-    });
+    relayCommand(mcpChannel!, figmaCommand);
 
     logger.debug('Sent command', { command, id });
   });

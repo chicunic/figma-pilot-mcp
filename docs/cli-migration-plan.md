@@ -22,7 +22,7 @@ MCP client ─────────→ MCP adapter ─────┴→ 命�
 CLI + Skill 路径要求 agent 能运行本机 CLI，并能访问 Figma 插件所连的 relay。
 等 CLI 覆盖目标工作流并通过真实 Figma 验证后，再根据客户端的实际使用情况决定是否继续维护 MCP adapter。
 
-参考 [现有 CLI 用法](../README.md#run-commands-directly-from-the-terminal)、[CLI 实现](../src/cli/canvas.ts)、[共享批处理](../src/commands/batch.ts)和 [MCP 工具注册](../src/tools/registry.ts)。
+参考 [现有 CLI 用法](../README.md#cli-usage)、[CLI 实现](../src/cli/canvas.ts)、[共享批处理](../src/commands/batch.ts)和 [MCP 工具注册](../src/tools/registry.ts)。
 
 ## Agent 接入与 Code Connect 参考
 
@@ -32,7 +32,7 @@ Pilot 借鉴这种分工，由自己的 CLI 通过本地 WebSocket 读取和编�
 未来如果需要把 Figma 组件映射到代码，再单独评估接入 `@figma/code-connect`。
 [Code Connect 2.1.0 发布说明](https://github.com/figma/code-connect/releases/tag/v2.1.0) · [官方 Skill](https://github.com/figma/mcp-server-guide/blob/main/skills/figma-code-connect/SKILL.md) · [CLI 命令参考](https://developers.figma.com/docs/code-connect/cli-reference/)
 
-- 提供一个简短的 `figma-pilot` Skill，先用 `.agents/skills/figma-pilot/SKILL.md` 在仓库内试用，再随 CLI 版本分发。Skill 的描述聚焦本地 Figma 选区、图层和批量编辑，正文只说明连接、选命令和处理结果。
+- 提供一个简短的 `figma-pilot` Skill，先用 `.agents/skills/figma-pilot/SKILL.md` 在仓库内试用，再随 CLI 版本分发。正文覆盖连接、选命令、分配大型设计任务和处理结果。
 - Agent 使用插件显示的频道或已有的 `FIGMA_PILOT_CHANNEL`，在能够访问该 relay 的本地终端中运行 CLI。连接失败时，先核对频道、relay 和插件状态。
 - 默认选择能在一次调用内完成任务的专用命令。参数按需查子命令的 `--help`，复杂输入查对应 schema，避免在 Skill 里维护另一份命令手册。
 - 节点树和有依赖的操作可以保存为 `tree.json` 或 `changes.json`，方便先检查内容，再交给 CLI 执行或复跑。单次选区编辑直接用对应子命令。
@@ -96,6 +96,14 @@ figma-pilot batch --file changes.json
 现有 batch 也没有跨调用的隔离保证，迁移后继续按这一语义描述，直到插件侧明确提供整批调度。
 为迁移到命令层的操作补上参数 schema，并保留已有插件命令名和参数格式。
 批处理预检优先发现未知命令、可在执行前判断的无效参数和指向后续步骤的引用，依赖实际结果的参数在引用解析后、步骤执行前校验。
+
+### 子 Agent 分工
+
+图层树提供读取入口，组件实例、共享样式、变量和原型跳转可能连接不同分支。大型任务先由主 Agent 定位页面、Frame 或组件集，再将相互独立的读取和分析并行交给子 Agent。
+
+- 每个子任务指定相同的插件频道、明确的根节点 ID 和要回答的问题。子 Agent 用 `children` 分页展开相关分支，用 `get --fields` 补查必要属性，用 `links` 查相关图层的直接依赖。回传结论、关键节点 ID、跨分支依赖和待查部分，遇到 `truncated` 或 `unresolved` 时标明检查范围。
+- 多个分支依赖同一组件或变量时，可以指定一个子 Agent 统一调查。子 Agent 可以并行准备编辑建议或 batch 输入，主 Agent 汇总依赖并统一安排同一文件的写入顺序。
+- 比较并行方案时，在同一文件上使用相同任务，核对关键节点和依赖是否找全，并记录耗时。客户端提供实际 token 用量时，分别记录主 Agent 的输入和所有 Agent 的总用量。
 
 ## 迁移顺序与验收
 

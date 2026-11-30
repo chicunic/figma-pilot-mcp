@@ -1,27 +1,40 @@
+import { isPluginCommand, isReadCommand, type PluginCommand } from '../commands/catalog.ts';
 import { creationHandlers } from './creation.ts';
 import { modificationHandlers } from './modification.ts';
 import { readingHandlers } from './reading.ts';
 import type { CommandHandler, CommandMessage } from './shared.ts';
 import { eventSubscriptions, FILE_CHANNEL } from './shared.ts';
 
-const commandHandlers: Record<string, CommandHandler> = {
+const commandHandlers = {
   ...creationHandlers,
   ...modificationHandlers,
   ...readingHandlers,
-};
+} satisfies Record<PluginCommand, CommandHandler>;
+let lastWrite = Promise.resolve();
+const pendingReads = new Set<Promise<void>>();
+
+function scheduleCommand(command: CommandMessage): Promise<void> {
+  if (isReadCommand(command.command)) {
+    const read = lastWrite.then(() => handleCommand(command));
+    pendingReads.add(read);
+    return read.finally(() => pendingReads.delete(read));
+  }
+
+  const write = Promise.allSettled([lastWrite, ...pendingReads]).then(() => handleCommand(command));
+  lastWrite = write.catch(() => {});
+  return write;
+}
 
 // Command Processing
 async function handleCommand(cmd: CommandMessage): Promise<void> {
   const { id, command, params } = cmd;
-  const handler = commandHandlers[command];
-
-  if (!handler) {
+  if (!isPluginCommand(command)) {
     sendResponse(id, false, null, `Unknown command: ${command}`);
     return;
   }
 
   try {
-    const result = await handler(params);
+    const result = await commandHandlers[command](params);
     sendResponse(id, true, result);
   } catch (err) {
     console.error(`Command failed: ${command}`, err);
@@ -120,7 +133,7 @@ figma.ui.onmessage = async (msg: { type: string; message?: string; data?: Comman
   switch (msg.type) {
     case 'command':
       if (msg.data) {
-        await handleCommand(msg.data);
+        await scheduleCommand(msg.data);
       }
       break;
     case 'notify':

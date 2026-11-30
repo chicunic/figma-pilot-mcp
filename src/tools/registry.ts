@@ -1,5 +1,6 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { type ZodRawShape, z } from 'zod';
+import { dispatchCommand } from '../commands/transport.ts';
 import { ErrorCode, formatErrorResponse, parsePluginError } from '../utils/errors.ts';
 import { sendCommand } from '../utils/ws-bridge.ts';
 
@@ -61,7 +62,7 @@ async function executeBatchOperation(
     const singleParams = { ...restParams, nodeId };
     try {
       const { command, params: resolvedParams } = resolveCommand(tool, singleParams);
-      const result = await sendCommand(command, resolvedParams);
+      const result = await dispatchCommand(sendCommand, command, resolvedParams);
       if (result.success) {
         results.push(result.result);
       } else {
@@ -131,7 +132,7 @@ export function registerTool(server: McpServer, tool: ToolDef): void {
 
     try {
       const { command, params: resolvedParams } = resolveCommand(tool, restParams);
-      const result = await sendCommand(command, resolvedParams);
+      const result = await dispatchCommand(sendCommand, command, resolvedParams);
 
       if (!result.success && result.error) {
         const pilotError = parsePluginError(result.error);

@@ -38,7 +38,7 @@ beforeEach(async () => {
   setBridge({
     async sendCommand(command, params) {
       calls.push({ command, params });
-      if (command === 'fail' || failedCommands.has(command)) {
+      if (failedCommands.has(command)) {
         return { id: 'response', success: false, error: 'Plugin failed' };
       }
       return { id: 'response', success: true, result: { id: params.nodeId ?? '1:23', name: 'Card', width: 300 } };
@@ -200,9 +200,10 @@ describe('pilot_batch error handling', () => {
   });
 
   test('marks plugin failures as errors even when continuing', async () => {
+    failedCommands.add('set_name');
     const response = await call('pilot_batch', {
       commands: [
-        { command: 'fail', params: {} },
+        { command: 'set_name', params: { nodeId: '1:23', name: 'Renamed' } },
         { command: 'create_frame', params: {} },
       ],
       stopOnError: false,
@@ -211,5 +212,21 @@ describe('pilot_batch error handling', () => {
     expect(response.data).toMatchObject({ success: false, executed: 2, total: 2 });
     expect(response.data.results[0]).toBeNull();
     expect(response.data.errors[0].error).toBe('Plugin failed');
+  });
+
+  test('preflights later commands and literal parameters before dispatching any writes', async () => {
+    const response = await call('pilot_batch', {
+      commands: [
+        { command: 'create_frame', params: {} },
+        { command: 'set_corner_radius', params: { nodeId: '$0.id', radius: 'invalid' } },
+        { command: 'set_name', params: { nodeId: '$3.id', name: 'Renamed' } },
+        { command: 'unknown_command', params: {} },
+      ],
+      stopOnError: false,
+    });
+    expect(response.isError).toBe(true);
+    expect(response.data).toMatchObject({ executed: 0, results: [], total: 4 });
+    expect(response.data.errors.map(({ index }: { index: number }) => index)).toEqual([1, 2, 3]);
+    expect(calls).toHaveLength(0);
   });
 });

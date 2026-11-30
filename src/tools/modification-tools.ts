@@ -1,5 +1,7 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
+import { autoLayoutInput } from '../commands/basic.ts';
+import { cornersInput, renameInput, resolveCorners } from '../commands/canvas.ts';
 import { colorSchema, parseColor, type RGBAInput } from '../utils/color.ts';
 import { registerToolsFromDefs, type ToolDef } from './registry.ts';
 
@@ -119,28 +121,8 @@ const tools: ToolDef[] = [
   {
     name: 'pilot_set_corners',
     description: 'Set corner radius / rounded corners (uniform or per-corner) [WRITE] [BATCH]',
-    schema: z.object({
-      nodeId: z.string().describe('Node ID'),
-      radius: z.number().min(0).optional().describe('Uniform radius'),
-      topLeft: z.number().min(0).optional().describe('Top-left'),
-      topRight: z.number().min(0).optional().describe('Top-right'),
-      bottomLeft: z.number().min(0).optional().describe('Bottom-left'),
-      bottomRight: z.number().min(0).optional().describe('Bottom-right'),
-    }),
-    commandResolver: (params) => {
-      const { nodeId, radius, topLeft, topRight, bottomLeft, bottomRight } = params;
-      assertOneGroup({
-        radius: radius !== undefined,
-        'individual corners': [topLeft, topRight, bottomLeft, bottomRight].some((v) => v !== undefined),
-      });
-      if (radius !== undefined) {
-        return { command: 'set_corner_radius', params: { nodeId, radius } };
-      }
-      return {
-        command: 'set_individual_corner_radius',
-        params: { nodeId, topLeft, topRight, bottomLeft, bottomRight },
-      };
-    },
+    schema: cornersInput,
+    commandResolver: resolveCorners,
     type: 'write',
     supportsBatch: true,
   },
@@ -251,10 +233,7 @@ const tools: ToolDef[] = [
   {
     name: 'pilot_set_name',
     description: 'Rename a node (set layer name) [WRITE]',
-    schema: z.object({
-      nodeId: z.string().describe('Node ID'),
-      name: z.string().describe('Name'),
-    }),
+    schema: renameInput,
     command: 'set_name',
     type: 'write',
   },
@@ -315,24 +294,7 @@ const tools: ToolDef[] = [
   {
     name: 'pilot_set_auto_layout',
     description: 'Set auto layout on a frame: direction, spacing, padding, alignment [WRITE] [BATCH]',
-    schema: z.object({
-      nodeId: z.string().describe('Frame ID'),
-      mode: z.enum(['HORIZONTAL', 'VERTICAL', 'NONE']).describe('Direction'),
-      padding: z
-        .object({
-          top: z.number().default(0),
-          right: z.number().default(0),
-          bottom: z.number().default(0),
-          left: z.number().default(0),
-        })
-        .optional()
-        .describe('Padding'),
-      itemSpacing: z.number().default(0).describe('Item spacing'),
-      primaryAxisAlignItems: z.enum(['MIN', 'CENTER', 'MAX', 'SPACE_BETWEEN']).default('MIN').describe('Main axis'),
-      counterAxisAlignItems: z.enum(['MIN', 'CENTER', 'MAX', 'BASELINE']).default('MIN').describe('Cross axis'),
-      primaryAxisSizingMode: z.enum(['FIXED', 'AUTO']).optional().describe('Main sizing'),
-      counterAxisSizingMode: z.enum(['FIXED', 'AUTO']).optional().describe('Cross sizing'),
-    }),
+    schema: autoLayoutInput,
     command: 'set_auto_layout',
     type: 'write',
     supportsBatch: true,

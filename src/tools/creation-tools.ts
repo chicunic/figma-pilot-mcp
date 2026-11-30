@@ -1,5 +1,7 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
+import { createFrameInput, createTextInput } from '../commands/basic.ts';
+import { nodeTreeMcpInput } from '../commands/tree.ts';
 import { colorSchema, parseColor, type RGBAInput } from '../utils/color.ts';
 import { registerToolsFromDefs, type ToolDef } from './registry.ts';
 
@@ -10,12 +12,7 @@ const tools: ToolDef[] = [
     description: 'Create shape: frame/rect/ellipse/polygon/star/line/vector [WRITE]',
     schema: z.object({
       type: z.enum(['FRAME', 'RECTANGLE', 'ELLIPSE', 'POLYGON', 'STAR', 'LINE', 'VECTOR']).describe('Shape type'),
-      name: z.string().optional().describe('Name'),
-      x: z.number().default(0).describe('X'),
-      y: z.number().default(0).describe('Y'),
-      width: z.number().default(100).describe('Width'),
-      height: z.number().default(100).describe('Height'),
-      parentId: z.string().optional().describe('Parent node ID'),
+      ...createFrameInput.shape,
       // POLYGON/STAR specific
       pointCount: z.number().optional().describe('Sides (polygon) or points (star)'),
       // STAR specific
@@ -55,15 +52,7 @@ const tools: ToolDef[] = [
   {
     name: 'pilot_create_text',
     description: 'Create a text layer with content, font, and size [WRITE]',
-    schema: z.object({
-      characters: z.string().default('').describe('Text content'),
-      x: z.number().default(0).describe('X'),
-      y: z.number().default(0).describe('Y'),
-      fontSize: z.number().optional().describe('Font size'),
-      fontFamily: z.string().default('Inter').describe('Font family'),
-      fontStyle: z.string().default('Regular').describe('Font style'),
-      parentId: z.string().optional().describe('Parent node ID'),
-    }),
+    schema: createTextInput,
     command: 'create_text',
     type: 'write',
   },
@@ -317,46 +306,7 @@ const tools: ToolDef[] = [
   {
     name: 'pilot_create_node_tree',
     description: 'Create nested node tree in one call [WRITE]',
-    schema: z.object({
-      tree: z
-        .object({
-          type: z
-            .enum(['FRAME', 'RECTANGLE', 'ELLIPSE', 'POLYGON', 'STAR', 'LINE', 'VECTOR', 'TEXT', 'COMPONENT'])
-            .describe('Node type'),
-          name: z.string().optional().describe('Name'),
-          x: z.number().optional().describe('X'),
-          y: z.number().optional().describe('Y'),
-          width: z.number().optional().describe('Width'),
-          height: z.number().optional().describe('Height'),
-          fills: z.array(z.any()).optional().describe('Fills'),
-          strokes: z.array(z.any()).optional().describe('Strokes'),
-          strokeWeight: z.number().optional().describe('Stroke weight'),
-          cornerRadius: z.number().optional().describe('Corner radius'),
-          opacity: z.number().optional().describe('Opacity (0-1)'),
-          rotation: z.number().optional().describe('Rotation'),
-          visible: z.boolean().optional().describe('Visible'),
-          locked: z.boolean().optional().describe('Locked'),
-          characters: z.string().optional().describe('Text content'),
-          fontSize: z.number().optional().describe('Font size'),
-          fontFamily: z.string().optional().describe('Font family'),
-          fontStyle: z.string().optional().describe('Font style'),
-          textAlignHorizontal: z.enum(['LEFT', 'CENTER', 'RIGHT', 'JUSTIFIED']).optional().describe('Text align'),
-          layoutMode: z.enum(['NONE', 'HORIZONTAL', 'VERTICAL']).optional().describe('Auto layout'),
-          primaryAxisAlignItems: z
-            .enum(['MIN', 'CENTER', 'MAX', 'SPACE_BETWEEN'])
-            .optional()
-            .describe('Main axis align'),
-          counterAxisAlignItems: z.enum(['MIN', 'CENTER', 'MAX', 'BASELINE']).optional().describe('Cross axis align'),
-          itemSpacing: z.number().optional().describe('Item spacing'),
-          paddingTop: z.number().optional().describe('Padding top'),
-          paddingRight: z.number().optional().describe('Padding right'),
-          paddingBottom: z.number().optional().describe('Padding bottom'),
-          paddingLeft: z.number().optional().describe('Padding left'),
-          children: z.array(z.any()).optional().describe('Children'),
-        })
-        .describe('Root node'),
-      parentId: z.string().optional().describe('Parent node ID'),
-    }),
+    schema: nodeTreeMcpInput,
     command: 'create_node_tree',
     type: 'write',
   },

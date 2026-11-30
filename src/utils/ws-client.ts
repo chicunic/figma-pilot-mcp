@@ -1,5 +1,6 @@
 import { config } from '../config/index.ts';
 import type { FigmaCommand, FigmaResponse, PendingRequest } from '../types/index.ts';
+import { InFlightRequestError } from './errors.ts';
 import { logger } from './logger.ts';
 
 // State
@@ -21,7 +22,12 @@ function handleMessage(event: MessageEvent): void {
       ws?.send(JSON.stringify({ type: 'pong' }));
       return;
     }
-    if (data.type !== 'broadcast' || data.channel !== mcpChannel || !data.message) return;
+    if (data.channel !== mcpChannel) return;
+    if (data.type === 'plugin_disconnected') {
+      rejectAllPending('Figma plugin disconnected.');
+      return;
+    }
+    if (data.type !== 'broadcast' || !data.message) return;
 
     const response = data.message as FigmaResponse;
     if (typeof response.success !== 'boolean') return;
@@ -39,7 +45,7 @@ function handleMessage(event: MessageEvent): void {
 function rejectAllPending(reason: string): void {
   for (const pending of pendingRequests.values()) {
     clearTimeout(pending.timeout);
-    pending.reject(new Error(reason));
+    pending.reject(new InFlightRequestError(reason));
   }
   pendingRequests.clear();
 }
@@ -62,7 +68,7 @@ export function connectWsClient({
 
     ws.onopen = () => {
       if (mcpChannel) {
-        ws?.send(JSON.stringify({ type: 'join', channel: mcpChannel }));
+        ws?.send(JSON.stringify({ type: 'join', channel: mcpChannel, role: 'client' }));
       }
       if (!quiet) logger.info('Connected to external WebSocket server');
       resolve();
@@ -118,7 +124,7 @@ export function connectToFigma(channel: string): void {
   mcpChannel = channel;
 
   if (ws && ws.readyState === WebSocket.OPEN) {
-    ws.send(JSON.stringify({ type: 'join', channel }));
+    ws.send(JSON.stringify({ type: 'join', channel, role: 'client' }));
   }
 
   logger.info('MCP connected to channel (client mode)', { channel });
@@ -148,7 +154,7 @@ export function sendCommand(command: string, params: Record<string, unknown> = {
   return new Promise((resolve, reject) => {
     const timeout = setTimeout(() => {
       pendingRequests.delete(id);
-      reject(new Error(`Command timeout: ${command}`));
+      reject(new InFlightRequestError(`Command timeout: ${command}`));
     }, config.requestTimeout);
 
     pendingRequests.set(id, { resolve, reject, timeout });

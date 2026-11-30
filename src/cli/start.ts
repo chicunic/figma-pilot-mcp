@@ -1,5 +1,5 @@
 import type { RunMode } from '../server.ts';
-import { fmt, info } from './utils.ts';
+import { logger } from '../utils/logger.ts';
 
 function parseModeArg(): RunMode | null {
   const arg = process.argv.find((a) => a.startsWith('--mode='));
@@ -13,8 +13,7 @@ function parseModeArg(): RunMode | null {
 export async function start(): Promise<void> {
   const mode = parseModeArg() ?? 'all';
 
-  info(`Starting in ${fmt.bold(mode)} mode...`);
-  console.log('');
+  logger.info(`Starting in ${mode} mode`);
 
   const { startAll, startWsOnly, startMcpOnly } = await import('../server.ts');
 

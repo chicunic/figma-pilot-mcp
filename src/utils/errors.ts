@@ -19,6 +19,8 @@ export enum ErrorCode {
   COMMAND_TIMEOUT = 3003,
   COMMAND_FAILED = 3004,
   BATCH_PARTIAL_FAILURE = 3005,
+  WRITE_OUTCOME_UNKNOWN = 3006,
+  STALE_CURSOR = 3007,
 
   // Permission errors (4xxx)
   READ_NOT_ALLOWED = 4001,
@@ -63,6 +65,8 @@ export class FigmaPilotError extends Error {
   }
 }
 
+export class InFlightRequestError extends Error {}
+
 const errorMessages: Record<ErrorCode, string> = {
   [ErrorCode.NOT_CONNECTED]: 'Not connected to Figma. Use pilot_connect first.',
   [ErrorCode.CONNECTION_FAILED]: 'Failed to connect to Figma plugin.',
@@ -81,6 +85,8 @@ const errorMessages: Record<ErrorCode, string> = {
   [ErrorCode.COMMAND_TIMEOUT]: 'Command timed out.',
   [ErrorCode.COMMAND_FAILED]: 'Command execution failed.',
   [ErrorCode.BATCH_PARTIAL_FAILURE]: 'Some batch commands failed.',
+  [ErrorCode.WRITE_OUTCOME_UNKNOWN]: 'Write outcome is unknown.',
+  [ErrorCode.STALE_CURSOR]: 'Stale children cursor. Restart with the first page.',
 
   [ErrorCode.READ_NOT_ALLOWED]: 'Read operations not allowed in write-only mode.',
   [ErrorCode.WRITE_NOT_ALLOWED]: 'Write operations not allowed.',
@@ -114,11 +120,14 @@ const NOT_FOUND_PATTERNS: Array<[string, ErrorCode]> = [
 ];
 
 const ERROR_PATTERNS: Array<[string, ErrorCode]> = [
+  ['no figma plugin connected to this channel', ErrorCode.CHANNEL_NOT_FOUND],
   ['timeout', ErrorCode.COMMAND_TIMEOUT],
   ['locked', ErrorCode.NODE_LOCKED],
   ['not a frame', ErrorCode.INVALID_NODE_TYPE],
   ['not a text', ErrorCode.INVALID_NODE_TYPE],
   ['not an instance', ErrorCode.INVALID_NODE_TYPE],
+  ['do not support corner radius', ErrorCode.INVALID_NODE_TYPE],
+  ['stale children cursor', ErrorCode.STALE_CURSOR],
   ['unknown command', ErrorCode.UNKNOWN_COMMAND],
 ];
 

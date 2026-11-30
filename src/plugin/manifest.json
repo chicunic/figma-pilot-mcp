@@ -11,6 +11,6 @@
   "editorType": ["figma"],
   "networkAccess": {
     "allowedDomains": ["ws://localhost:3846"],
-    "reasoning": "This plugin connects to a local MCP server via WebSocket to enable AI-powered Figma control."
+    "reasoning": "This plugin connects to the local Figma Pilot relay to read and edit the open Figma document."
   }
 }

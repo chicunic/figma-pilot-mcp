@@ -312,22 +312,32 @@
         currentChannel = channel;
 
         try {
-          ws = new WebSocket(url);
+          const connection = new WebSocket(url);
+          ws = connection;
 
-          ws.onopen = () => {
-            ws.send(JSON.stringify({ type: 'join', channel: currentChannel }));
-            setConnectionState(true);
-            parent.postMessage({ pluginMessage: { type: 'notify', message: `Connected to channel: ${currentChannel}` } }, '*');
+          connection.onopen = () => {
+            connection.send(JSON.stringify({ type: 'join', channel, role: 'plugin' }));
           };
 
-          ws.onmessage = (event) => {
+          connection.onmessage = (event) => {
+            if (ws !== connection) return;
             try {
               const data = JSON.parse(event.data);
               if (data.type === 'ping') {
-                ws.send(JSON.stringify({ type: 'pong' }));
+                connection.send(JSON.stringify({ type: 'pong' }));
                 return;
               }
-              if (data.type === 'broadcast' && data.channel === currentChannel) {
+              if (data.channel !== channel) return;
+              if (data.type === 'join_result') {
+                if (!data.success) {
+                  connection.close();
+                  alert(data.error);
+                  return;
+                }
+                setConnectionState(true);
+                parent.postMessage({ pluginMessage: { type: 'notify', message: `Connected to channel: ${channel}` } }, '*');
+              }
+              if (data.type === 'broadcast' && typeof data.message?.command === 'string') {
                 parent.postMessage({ pluginMessage: { type: 'command', data: data.message } }, '*');
               }
             } catch (err) {
@@ -335,11 +345,12 @@
             }
           };
 
-          ws.onerror = () => {
+          connection.onerror = () => {
             alert('Connection error');
           };
 
-          ws.onclose = () => {
+          connection.onclose = () => {
+            if (ws !== connection) return;
             setConnectionState(false);
             ws = null;
           };

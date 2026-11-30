@@ -4,7 +4,7 @@ import packageJson from '../package.json';
 const VERSION = packageJson.version;
 
 const HELP = `
-  figma-pilot — CLI for Figma Pilot MCP
+  figma-pilot — Read and edit Figma through the local relay
 
   Usage:
     figma-pilot <command> [options]
@@ -15,6 +15,13 @@ const HELP = `
     start      Start the server (--mode=all|mcp|ws)
     doctor     Run diagnostics checks
     selection  Read selected nodes from the running relay
+    find       Find nodes by type, name, or parent
+    get        Read a node by ID
+    children   List direct children with pagination
+    links      Read a node's direct dependencies
+    set        Edit node properties (set corners --help)
+    rename     Rename selected nodes or nodes by ID
+    create     Create nodes (create tree --help)
     batch      Run a batch from a JSON file or stdin
     help       Show this help message
 
@@ -64,24 +71,23 @@ const commands: Record<string, () => Promise<void>> = {
     const passed = await doctor();
     process.exit(passed ? 0 : 1);
   },
-  async selection() {
-    const { runCanvasCommand } = await import('./cli/canvas.ts');
-    process.exitCode = await runCanvasCommand('selection', process.argv.slice(3));
-  },
-  async batch() {
-    const { runCanvasCommand } = await import('./cli/canvas.ts');
-    process.exitCode = await runCanvasCommand('batch', process.argv.slice(3));
-  },
 };
 
-const handler = commands[command];
-if (!handler) {
-  console.error(`Unknown command: ${command}\n`);
-  console.log(HELP);
-  process.exit(1);
+async function run(name: string): Promise<void> {
+  if (['selection', 'find', 'get', 'children', 'links', 'set', 'rename', 'create', 'batch'].includes(name)) {
+    const { runCanvasCommand } = await import('./cli/canvas.ts');
+    process.exitCode = await runCanvasCommand(name, process.argv.slice(3));
+    return;
+  }
+  if (!Object.hasOwn(commands, name)) {
+    console.error(`Unknown command: ${name}\n${HELP}`);
+    process.exitCode = 1;
+    return;
+  }
+  await commands[name]!();
 }
 
-handler().catch((error) => {
+run(command).catch((error) => {
   console.error(error instanceof Error ? error.message : String(error));
   process.exit(1);
 });

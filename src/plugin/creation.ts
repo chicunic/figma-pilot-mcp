@@ -1,7 +1,8 @@
+import type { PluginCommand } from '../commands/catalog.ts';
 import type { CommandHandler, NodeTreeDef } from './shared.ts';
 import { appendToParent, createImagePaint, createNodeFromDef, getSceneNode, serializeCreatedTree } from './shared.ts';
 
-export const creationHandlers: Record<string, CommandHandler> = {
+export const creationHandlers = {
   // Create Commands
   create_frame: async (p) => {
     const frame = figma.createFrame();
@@ -288,8 +289,16 @@ export const creationHandlers: Record<string, CommandHandler> = {
     const tree = p.tree as NodeTreeDef;
     if (!tree?.type) throw new Error('Invalid tree definition');
 
+    let parent: ChildrenMixin | undefined;
+    if (p.parentId) {
+      const node = await figma.getNodeByIdAsync(p.parentId as string);
+      if (!node || !('appendChild' in node) || node.type === 'DOCUMENT') {
+        throw new Error('Parent not found or cannot contain scene nodes');
+      }
+      parent = node;
+    }
     const rootNode = await createNodeFromDef(tree);
-    await appendToParent(rootNode, p.parentId as string);
+    parent?.appendChild(rootNode);
     return serializeCreatedTree(rootNode);
   },
-};
+} satisfies Partial<Record<PluginCommand, CommandHandler>>;

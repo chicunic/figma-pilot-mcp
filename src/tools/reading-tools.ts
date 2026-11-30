@@ -1,5 +1,6 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
+import { findInput, getNodeInput, selectionInput } from '../commands/canvas.ts';
 import { registerToolsFromDefs, type ToolDef } from './registry.ts';
 
 const tools: ToolDef[] = [
@@ -7,43 +8,21 @@ const tools: ToolDef[] = [
   {
     name: 'pilot_get_node',
     description: 'Read a node: geometry, styles, fills, text, and layout properties [READ]',
-    schema: z.object({
-      nodeId: z.string().describe('Node ID'),
-    }),
+    schema: getNodeInput,
     command: 'get_node',
     type: 'read',
   },
   {
     name: 'pilot_get_selection',
     description: 'Get the nodes currently selected on the canvas [READ]',
-    schema: z.object({}),
+    schema: selectionInput,
     command: 'get_selection',
     type: 'read',
   },
   {
     name: 'pilot_find_nodes',
     description: 'Search / find nodes by type or name pattern (supports wildcards) [READ]',
-    schema: z.object({
-      type: z
-        .enum([
-          'FRAME',
-          'RECTANGLE',
-          'ELLIPSE',
-          'TEXT',
-          'COMPONENT',
-          'INSTANCE',
-          'GROUP',
-          'VECTOR',
-          'LINE',
-          'POLYGON',
-          'STAR',
-        ])
-        .optional()
-        .describe('Node type filter'),
-      name: z.string().optional().describe('Name pattern (supports *)'),
-      parentId: z.string().optional().describe('Search within parent'),
-      limit: z.number().default(20).describe('Max results'),
-    }),
+    schema: findInput,
     command: 'find_nodes',
     type: 'read',
   },

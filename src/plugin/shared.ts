@@ -180,7 +180,8 @@ export function serializeNode(node: BaseNode, includeDetails = false): NodeInfo 
 
 export function matchName(nodeName: string, pattern: string): boolean {
   if (pattern.includes('*')) {
-    const regex = new RegExp(`^${pattern.replace(/\*/g, '.*')}$`);
+    const escaped = pattern.split('*').map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    const regex = new RegExp(`^${escaped.join('.*')}$`);
     return regex.test(nodeName);
   }
   return nodeName === pattern;
@@ -303,6 +304,7 @@ export async function createNodeFromDef(def: NodeTreeDef, parent?: ChildrenMixin
     const fontFamily = def.fontFamily || 'Inter';
     const fontStyle = def.fontStyle || 'Regular';
     await figma.loadFontAsync({ family: fontFamily, style: fontStyle });
+    node.fontName = { family: fontFamily, style: fontStyle };
 
     if (def.characters) node.characters = def.characters;
     if (def.fontSize) node.fontSize = def.fontSize;
