@@ -2,6 +2,7 @@ import { config } from '../config/index.ts';
 import type { FigmaCommand, FigmaResponse, PendingRequest } from '../types/index.ts';
 import { InFlightRequestError } from './errors.ts';
 import { logger } from './logger.ts';
+import { RELAY_CLIENT_PATH } from './websocket.ts';
 
 // State
 let ws: WebSocket | null = null;
@@ -63,7 +64,7 @@ export function connectWsClient({
     const url = getWebSocketUrl();
     if (!quiet) logger.info(`Connecting to external WebSocket server at ${url}`);
 
-    ws = new WebSocket(url);
+    ws = new WebSocket(`${url}${RELAY_CLIENT_PATH}`);
     mcpChannel = channel;
 
     ws.onopen = () => {

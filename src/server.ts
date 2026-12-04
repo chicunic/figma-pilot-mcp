@@ -1,34 +1,25 @@
 #!/usr/bin/env bun
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-import { SERVER_NAME, SERVER_VERSION } from './config/index.ts';
+import { config, SERVER_NAME, SERVER_VERSION } from './config/index.ts';
 import { registerPrompts } from './prompts/index.ts';
 import { registerTools } from './tools/index.ts';
 import { logger } from './utils/logger.ts';
+import { ensureRelay, isLoopbackRelay, MANAGED_RELAY_ARG, MANAGED_RELAY_IDLE_MS } from './utils/managed-relay.ts';
 import { setBridge } from './utils/ws-bridge.ts';
 
 // Run Mode
-export type RunMode = 'all' | 'mcp' | 'ws';
+type RunMode = 'auto' | 'all' | 'mcp' | 'ws';
 
 function parseRunMode(): RunMode {
-  const modeArg = process.argv.find((a) => a.startsWith('--mode='));
-  if (modeArg) {
-    const value = modeArg.split('=')[1] as string;
-    if (value === 'all' || value === 'mcp' || value === 'ws') return value;
-    logger.error(`Invalid mode: ${value}. Use all|mcp|ws`);
-    process.exit(1);
-  }
-  const envMode = process.env.FIGMA_RUN_MODE;
-  if (envMode) {
-    if (envMode === 'all' || envMode === 'mcp' || envMode === 'ws') return envMode;
-    logger.error(`Invalid FIGMA_RUN_MODE: ${envMode}. Use all|mcp|ws`);
-    process.exit(1);
-  }
-  return 'all';
+  const arg = process.argv.slice(2).find((value) => value.startsWith('--mode='));
+  const mode = arg === undefined ? process.env.FIGMA_RUN_MODE || 'auto' : arg.slice('--mode='.length);
+  if (mode === 'auto' || mode === 'all' || mode === 'mcp' || mode === 'ws') return mode;
+  throw new Error(`Invalid mode: ${mode}. Use auto|all|mcp|ws.`);
 }
 
 // Shutdown
-function setupShutdownHandlers(cleanup: () => void): void {
+function setupShutdownHandlers(cleanup: () => void, watchStdin = true): void {
   let isShuttingDown = false;
 
   function shutdown(reason: string, exitCode = 0): void {
@@ -43,8 +34,10 @@ function setupShutdownHandlers(cleanup: () => void): void {
     process.on(signal, () => shutdown(signal));
   }
 
-  process.stdin.on('close', () => shutdown('stdin close'));
-  process.stdin.on('end', () => shutdown('stdin end'));
+  if (watchStdin) {
+    process.stdin.on('close', () => shutdown('stdin close'));
+    process.stdin.on('end', () => shutdown('stdin end'));
+  }
 
   process.on('uncaughtException', (error) => {
     logger.error('Uncaught exception', error);
@@ -58,15 +51,21 @@ function setupShutdownHandlers(cleanup: () => void): void {
 }
 
 // Mode: WS Only
-export async function startWsOnly(): Promise<void> {
-  const { startWebSocketServer } = await import('./utils/websocket.ts');
-  const wsServer = startWebSocketServer();
+async function startWsOnly(managed: boolean): Promise<void> {
+  if (managed && !isLoopbackRelay()) throw new Error('An automatically started relay must use a loopback host.');
 
-  setupShutdownHandlers(() => wsServer.stop());
+  const { startWebSocketServer } = await import('./utils/websocket.ts');
+  const wsServer = startWebSocketServer(
+    managed
+      ? { hostname: config.socketHost.replace(/^\[(.*)\]$/, '$1'), idleTimeoutMs: MANAGED_RELAY_IDLE_MS }
+      : undefined,
+  );
+
+  setupShutdownHandlers(() => wsServer.stop(), !managed);
   logger.info('Running in WS-only mode. Waiting for connections...');
 
-  // Keep process alive
-  await new Promise(() => {});
+  await wsServer.closed;
+  if (managed) process.exit(0);
 }
 
 async function startStdioServer(cleanup: () => void): Promise<void> {
@@ -78,7 +77,7 @@ async function startStdioServer(cleanup: () => void): Promise<void> {
 }
 
 // Mode: MCP Only
-export async function startMcpOnly(): Promise<void> {
+async function startMcpOnly(): Promise<void> {
   const wsClient = await import('./utils/ws-client.ts');
 
   setBridge(wsClient);
@@ -87,8 +86,8 @@ export async function startMcpOnly(): Promise<void> {
   logger.info('MCP server started (client mode, connected to external WS)');
 }
 
-// Mode: All (default)
-export async function startAll(): Promise<void> {
+// Mode: All
+async function startAll(): Promise<void> {
   const wsModule = await import('./utils/websocket.ts');
   const wsServer = wsModule.startWebSocketServer();
 
@@ -98,13 +97,17 @@ export async function startAll(): Promise<void> {
 }
 
 // Main
-async function main(): Promise<void> {
+export async function startServer(): Promise<void> {
   const mode = parseRunMode();
   logger.info(`Starting ${SERVER_NAME} v${SERVER_VERSION} (mode: ${mode})`);
 
   switch (mode) {
+    case 'auto':
+      await ensureRelay();
+      await startMcpOnly();
+      break;
     case 'ws':
-      await startWsOnly();
+      await startWsOnly(process.argv.slice(2).includes(MANAGED_RELAY_ARG));
       break;
     case 'mcp':
       await startMcpOnly();
@@ -116,7 +119,7 @@ async function main(): Promise<void> {
 }
 
 if (import.meta.main) {
-  main().catch((error) => {
+  startServer().catch((error) => {
     logger.error('Failed to start server', error);
     process.exit(1);
   });

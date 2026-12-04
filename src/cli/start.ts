@@ -1,33 +1,6 @@
-import type { RunMode } from '../server.ts';
-import { logger } from '../utils/logger.ts';
-
-function parseModeArg(): RunMode | null {
-  const arg = process.argv.find((a) => a.startsWith('--mode='));
-  if (!arg) return null;
-  const value = arg.split('=')[1];
-  if (value === 'all' || value === 'mcp' || value === 'ws') return value;
-  console.error(`Invalid mode: ${value}. Use all|mcp|ws`);
-  process.exit(1);
-}
-
 export async function start(): Promise<void> {
-  const mode = parseModeArg() ?? 'all';
-
-  logger.info(`Starting in ${mode} mode`);
-
-  const { startAll, startWsOnly, startMcpOnly } = await import('../server.ts');
-
-  switch (mode) {
-    case 'all':
-      await startAll();
-      break;
-    case 'ws':
-      await startWsOnly();
-      break;
-    case 'mcp':
-      await startMcpOnly();
-      break;
-  }
+  const { startServer } = await import('../server.ts');
+  await startServer();
 }
 
 if (import.meta.main) {

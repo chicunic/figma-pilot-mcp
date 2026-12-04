@@ -12,7 +12,7 @@ const HELP = `
   Commands:
     init       Install dependencies and build the plugin
     build      Build the Figma plugin
-    start      Start the server (--mode=all|mcp|ws)
+    start      Start the server (--mode=auto|all|mcp|ws, default: auto)
     doctor     Run diagnostics checks
     selection  Read selected nodes from the running relay
     find       Find nodes by type, name, or parent

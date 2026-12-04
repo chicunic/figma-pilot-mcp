@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { resolve } from 'node:path';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { config } from '../config/index.ts';
 import * as relay from './websocket.ts';
 import * as wsClient from './ws-client.ts';
@@ -16,9 +18,9 @@ async function waitFor(predicate: () => boolean): Promise<void> {
   }
 }
 
-function start(): void {
+function start(options?: Parameters<typeof relay.startWebSocketServer>[0]): void {
   config.socketPort = 0;
-  server = relay.startWebSocketServer();
+  server = relay.startWebSocketServer(options);
   config.socketPort = server.port!;
 }
 
@@ -61,6 +63,10 @@ async function runCli(args: string[], input?: string) {
   return { code, output: JSON.parse(stdout) };
 }
 
+function relayEnv(port: number): Record<string, string> {
+  return { FIGMA_WS_HOST: 'localhost', FIGMA_WS_PORT: String(port), FIGMA_RUN_MODE: 'auto' };
+}
+
 afterEach(() => {
   wsClient.stopWsClient();
   relay.disconnect();
@@ -71,6 +77,77 @@ afterEach(() => {
 });
 
 describe('WebSocket lifecycle', () => {
+  test('managed relay releases its port after the last agent disconnects with Figma still open', async () => {
+    const idleTimeoutMs = 250;
+    start({ idleTimeoutMs });
+    await wsClient.connectWsClient();
+    const socket = await plugin('test-channel', 'plugin');
+
+    await Bun.sleep(idleTimeoutMs * 1.2);
+    expect(socket.readyState).toBe(WebSocket.OPEN);
+
+    wsClient.stopWsClient();
+    await waitFor(() => socket.readyState === WebSocket.CLOSED);
+    await expect(fetch(relay.getWebSocketUrl().replace('ws:', 'http:'))).rejects.toThrow();
+  });
+
+  test('concurrent MCP processes share a relay and can keep reading after one exits', async () => {
+    const reservation = Bun.serve({ hostname: 'localhost', port: 0, fetch: () => new Response() });
+    config.socketPort = reservation.port!;
+    await reservation.stop(true);
+
+    const first = new Client({ name: 'first', version: '1' });
+    const second = new Client({ name: 'second', version: '1' });
+    const clients = [first, second];
+    const cli = resolve(import.meta.dir, '../cli.ts');
+    try {
+      await Promise.all(
+        clients.map((client) =>
+          client.connect(
+            new StdioClientTransport({
+              command: process.execPath,
+              args: [cli, 'start'],
+              env: relayEnv(config.socketPort),
+            }),
+            { timeout: 6000 },
+          ),
+        ),
+      );
+      await first.close();
+
+      const socket = await plugin('test-channel', 'plugin');
+      reply(socket);
+      const options = { timeout: 2000 };
+      await second.callTool({ name: 'pilot_connect', arguments: { channel: 'test-channel' } }, undefined, options);
+      const result = await second.callTool({ name: 'pilot_get_selection', arguments: {} }, undefined, options);
+      expect(result.isError).toBe(false);
+      const response = result.content as { type: string; text: string }[];
+      expect(JSON.parse(response[0]!.text)).toMatchObject({ success: true, result: { id: '1:23' } });
+    } finally {
+      await Promise.all(clients.map((client) => client.close()));
+    }
+  }, 10000);
+
+  test('automatic start leaves an unrelated service on the configured port alone', async () => {
+    const service = Bun.serve({ hostname: 'localhost', port: 0, fetch: () => new Response('unrelated service') });
+    try {
+      const cli = resolve(import.meta.dir, '../cli.ts');
+      const proc = Bun.spawn([process.execPath, cli, 'start'], {
+        env: { ...process.env, ...relayEnv(service.port!) },
+        stdin: 'ignore',
+        stdout: 'pipe',
+        stderr: 'pipe',
+      });
+      const [code, stdout, stderr] = await Promise.all([proc.exited, proc.stdout.text(), proc.stderr.text()]);
+      expect(code).toBe(1);
+      expect(stdout).toBe('');
+      expect(stderr).toContain('A different HTTP service is listening');
+      expect(await (await fetch(service.url)).text()).toBe('unrelated service');
+    } finally {
+      await service.stop(true);
+    }
+  });
+
   test('routes commands to one registered plugin and releases the channel when it leaves', async () => {
     start();
     relay.connectToFigma('test-channel');

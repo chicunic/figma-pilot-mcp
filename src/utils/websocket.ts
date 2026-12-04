@@ -8,7 +8,7 @@ interface ServerWebSocket {
   send(data: string): void;
   close(): void;
   readyState: number;
-  data: unknown;
+  data: { agent: boolean };
 }
 
 type ChannelRole = 'plugin' | 'client' | 'legacy';
@@ -22,6 +22,8 @@ interface Client {
 // Constants
 const HEARTBEAT_INTERVAL = 30000;
 const HEARTBEAT_TIMEOUT = 10000;
+export const RELAY_IDENTITY = 'Figma Pilot WebSocket Server';
+export const RELAY_CLIENT_PATH = '/client';
 
 // State
 const clients = new Map<ServerWebSocket, Client>();
@@ -203,21 +205,39 @@ function startHeartbeat(): ReturnType<typeof setInterval> {
 interface WebSocketServer {
   stop(): void;
   port: number | undefined;
+  closed: Promise<void>;
 }
 
-export function startWebSocketServer(): WebSocketServer {
+export function startWebSocketServer({
+  hostname,
+  idleTimeoutMs,
+}: {
+  hostname?: string;
+  idleTimeoutMs?: number;
+} = {}): WebSocketServer {
   try {
+    let stopped = false;
+    let idleTimer: Timer | undefined;
+    let agentClients = 0;
+    const closed = Promise.withResolvers<void>();
     const server = Bun.serve({
+      hostname,
       port: config.socketPort,
       fetch(req, server) {
-        if (server.upgrade(req, { data: {} })) {
+        const agent = new URL(req.url).pathname === RELAY_CLIENT_PATH;
+        if (server.upgrade(req, { data: { agent } })) {
           return;
         }
-        return new Response('Figma Pilot WebSocket Server', { status: 200 });
+        if (agent) refreshIdleTimer();
+        return new Response(RELAY_IDENTITY, { status: 200 });
       },
       websocket: {
         open(ws: ServerWebSocket) {
           clients.set(ws, { ws, channels: new Map(), lastPing: Date.now() });
+          if (ws.data.agent) {
+            agentClients++;
+            refreshIdleTimer();
+          }
           logger.info('Client connected', { total: clients.size });
         },
         message: handleMessage,
@@ -228,6 +248,10 @@ export function startWebSocketServer(): WebSocketServer {
               leaveChannel(ws, channel);
             }
             clients.delete(ws);
+            if (ws.data.agent) {
+              agentClients--;
+              refreshIdleTimer();
+            }
           }
 
           // Fail in-flight commands immediately once the MCP channel has no peers left
@@ -243,18 +267,29 @@ export function startWebSocketServer(): WebSocketServer {
     const heartbeatTimer = startHeartbeat();
     logger.info(`WebSocket server running on ws://localhost:${server.port}`);
 
-    return {
-      port: server.port,
-      stop() {
-        clearInterval(heartbeatTimer);
-        rejectAllPending('WebSocket server stopped.');
-        server.stop(true);
-        clients.clear();
-        channels.clear();
-        plugins.clear();
-        mcpChannel = null;
-      },
-    };
+    function refreshIdleTimer(): void {
+      clearTimeout(idleTimer);
+      if (!stopped && idleTimeoutMs !== undefined && agentClients === 0) {
+        idleTimer = setTimeout(stop, idleTimeoutMs);
+      }
+    }
+
+    function stop(): void {
+      if (stopped) return;
+      stopped = true;
+      clearTimeout(idleTimer);
+      clearInterval(heartbeatTimer);
+      rejectAllPending('WebSocket server stopped.');
+      server.stop(true);
+      clients.clear();
+      channels.clear();
+      plugins.clear();
+      mcpChannel = null;
+      closed.resolve();
+    }
+
+    refreshIdleTimer();
+    return { port: server.port, stop, closed: closed.promise };
   } catch (error: unknown) {
     if (error instanceof Error && 'code' in error && error.code === 'EADDRINUSE') {
       throw new Error(

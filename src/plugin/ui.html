@@ -228,6 +228,7 @@
 
       let ws = null;
       let currentChannel = null;
+      let reconnectTimer;
 
       function copyToClipboard(text, button) {
         // Clipboard access in the Figma iframe uses execCommand.
@@ -294,16 +295,18 @@
         return div.innerHTML;
       }
 
-      function setConnectionState(connected) {
+      function setConnectionState(connected, waiting = false) {
         statusDot.className = connected ? 'status-dot connected' : 'status-dot disconnected';
-        statusText.textContent = connected ? 'Connected' : 'Disconnected';
-        connectBtn.style.display = connected ? 'none' : 'block';
-        disconnectBtn.style.display = connected ? 'block' : 'none';
-        portInput.disabled = connected;
+        statusText.textContent = connected ? 'Connected' : waiting ? 'Waiting for relay…' : 'Disconnected';
+        connectBtn.style.display = connected || waiting ? 'none' : 'block';
+        disconnectBtn.style.display = connected || waiting ? 'block' : 'none';
+        disconnectBtn.textContent = waiting ? 'Cancel reconnect' : 'Disconnect';
+        portInput.disabled = connected || waiting;
       }
 
       // Browser WebSocket access belongs in the UI iframe.
-      function connectToServer(port, channel) {
+      function connectToServer(port, channel, retry = false) {
+        clearTimeout(reconnectTimer);
         if (ws) {
           ws.close();
         }
@@ -313,6 +316,7 @@
 
         try {
           const connection = new WebSocket(url);
+          let shouldReconnect = retry;
           ws = connection;
 
           connection.onopen = () => {
@@ -330,12 +334,16 @@
               if (data.channel !== channel) return;
               if (data.type === 'join_result') {
                 if (!data.success) {
+                  shouldReconnect = false;
                   connection.close();
                   alert(data.error);
                   return;
                 }
+                shouldReconnect = true;
                 setConnectionState(true);
-                parent.postMessage({ pluginMessage: { type: 'notify', message: `Connected to channel: ${channel}` } }, '*');
+                if (!retry) {
+                  parent.postMessage({ pluginMessage: { type: 'notify', message: `Connected to channel: ${channel}` } }, '*');
+                }
               }
               if (data.type === 'broadcast' && typeof data.message?.command === 'string') {
                 parent.postMessage({ pluginMessage: { type: 'command', data: data.message } }, '*');
@@ -346,13 +354,16 @@
           };
 
           connection.onerror = () => {
-            alert('Connection error');
+            if (ws === connection && !shouldReconnect) alert('Connection error');
           };
 
           connection.onclose = () => {
             if (ws !== connection) return;
-            setConnectionState(false);
             ws = null;
+            setConnectionState(false, shouldReconnect);
+            if (shouldReconnect) {
+              reconnectTimer = setTimeout(() => connectToServer(port, channel, true), 3000);
+            }
           };
         } catch (err) {
           alert(`Error: ${err.message}`);
@@ -360,12 +371,14 @@
       }
 
       function disconnect() {
-        if (ws) {
-          ws.send(JSON.stringify({ type: 'leave', channel: currentChannel }));
-          ws.close();
-          ws = null;
-          currentChannel = null;
+        clearTimeout(reconnectTimer);
+        const connection = ws;
+        ws = null;
+        if (connection?.readyState === WebSocket.OPEN) {
+          connection.send(JSON.stringify({ type: 'leave', channel: currentChannel }));
         }
+        connection?.close();
+        currentChannel = null;
         setConnectionState(false);
       }
 

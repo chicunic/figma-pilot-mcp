@@ -4,7 +4,7 @@
   "description": "An MCP server that gives AI full control over Figma — read, create, and modify designs.",
   "type": "module",
   "scripts": {
-    "dev": "bun run --watch src/server.ts",
+    "dev": "bun run --watch src/server.ts --mode=all",
     "dev:ws": "bun run --watch src/server.ts --mode=ws",
     "dev:mcp": "bun run --watch src/server.ts --mode=mcp",
     "start": "bun run src/server.ts",
@@ -12,7 +12,7 @@
     "start:mcp": "bun run src/server.ts --mode=mcp",
     "build": "bunx esbuild src/plugin/code.ts --bundle --outfile=dist/plugin/code.js --target=es2018 --format=iife && cp src/plugin/manifest.json src/plugin/ui.html dist/plugin/",
     "build:cli": "bun build --compile src/cli.ts --outfile dist/figma-pilot",
-    "package:release": "bun run build && bun run build:cli && tar -czf dist/figma-pilot-$(uname -s)-$(uname -m).tar.gz -C dist figma-pilot plugin -C \"$PWD\" .agents/skills/figma-pilot README.md LICENSE",
+    "package:release": "bun run build && bun run build:cli && tar -czf dist/figma-pilot-$(uname -s)-$(uname -m).tar.gz -C dist figma-pilot plugin -C \"$PWD\" .agents/skills/figma-pilot README.md docs/install.md LICENSE",
     "test": "bun test",
     "check": "tsc6 --noEmit && tsc6 -p src/plugin/tsconfig.json && biome check src && bun test",
     "fix": "biome check src --write"

@@ -6,41 +6,13 @@
 
 Read and edit the open Figma Design file from a local agent or shell. Figma Pilot includes a CLI, an agent Skill, a WebSocket relay, and a Figma Desktop plugin. The MCP server remains available for clients that use MCP tools.
 
-![Figma Pilot creating and refining a card through MCP](docs/assets/demo.gif)
+## Install Figma Pilot
 
-## Getting Started
-
-1. Extract the release archive for your platform and put its `figma-pilot` executable on your `PATH`. To build the same archive from source, follow [Build from source](#build-from-source).
-2. In [Figma Desktop](https://www.figma.com/downloads/), choose **Plugins** → **Development** → **Import plugin from manifest...** and select the archive's `plugin/manifest.json`.
-3. For agent use, copy the archive's `.agents/skills/figma-pilot` directory into your project's `.agents/skills/`, or use your agent's Skill installation location. Keep the CLI, relay, plugin, and Skill from the same release.
-4. Start the local relay.
-
-   ```bash
-   figma-pilot start --mode=ws
-   ```
-
-5. Open a Figma Design file, launch **Plugins** → **Development** → **Figma Pilot**, and click **Connect**.
-6. Select a layer and run the following command with the channel shown in the plugin.
-
-   ```bash
-   export FIGMA_PILOT_CHANNEL=figma-pilot-abc123
-   figma-pilot selection
-   ```
-
-The CLI connects directly to the relay. Pass `--channel` to override `FIGMA_PILOT_CHANNEL` for one command. The default port is `3846`. Use the same port in the relay, plugin, and CLI.
-
-### Build from source
-
-From a checkout, use the Bun version in `package.json` to build a release archive for the current OS and architecture.
-
-```bash
-bun install
-bun run package:release
-```
-
-The archive is written to `dist/figma-pilot-<OS>-<arch>.tar.gz`. It contains the compiled `figma-pilot` executable, the prebuilt `plugin/` directory, and the matching Skill under `.agents/skills/`. The executable embeds Bun. For development, run `bun run build`, import `dist/plugin/manifest.json`, and use `bun run src/cli.ts <command>`.
+Follow the [macOS installation guide](docs/install.md) to install the executable and Figma plugin, connect Claude Desktop, Claude Code, or Codex, and set up the CLI and Skills. The guide also covers startup modes, connection settings, and troubleshooting.
 
 ## CLI Usage
+
+![Figma Pilot creating and refining a card through MCP](docs/assets/demo.gif)
 
 ```bash
 figma-pilot selection --fields id,name,width,height
@@ -115,94 +87,6 @@ Read tools accept a `fields` array to cut response size — useful when a node h
 ```jsonc
 { "nodeId": "1:23", "fields": ["id", "name", "width", "height"] }
 ```
-
-## MCP Setup
-
-Use these settings for agents that connect via MCP. Run the Figma Desktop plugin and use `pilot_connect` with the displayed channel.
-
-### Mode 1: All-in-one
-
-```mermaid
-graph LR
-  A[AI Agent] <--stdio--> B[MCP + WS Server] <--ws--> C[Figma Plugin]
-```
-
-```jsonc
-{
-  "mcpServers": {
-    "figma-pilot": {
-      "command": "figma-pilot",
-      "args": ["start"],
-    },
-  },
-}
-```
-
-### Mode 2: Separate WS + MCP (multi-agent)
-
-```mermaid
-graph LR
-  A[AI Agent A] <--stdio--> C[MCP only]
-  B[AI Agent B] <--stdio--> D[MCP only]
-  C <--ws--> E[WS Server]
-  D <--ws--> E
-  E <--ws--> F[Figma Plugin]
-```
-
-1. **Start the WebSocket server**:
-
-   ```bash
-   figma-pilot start --mode=ws
-   ```
-
-2. **Configure AI agents**:
-
-   ```jsonc
-   {
-     "mcpServers": {
-       "figma-pilot": {
-         "command": "figma-pilot",
-         "args": ["start", "--mode=mcp"],
-       },
-     },
-   }
-   ```
-
-## Reference
-
-### Mode Summary
-
-| Mode  | CLI          | MCP | WS Server | WS Client | Use Case                |
-| ----- | ------------ | --- | --------- | --------- | ----------------------- |
-| `all` | `--mode=all` | Yes | Yes       | No        | Single-agent            |
-| `mcp` | `--mode=mcp` | Yes | No        | Yes       | Multi-agent / remote WS |
-| `ws`  | `--mode=ws`  | No  | Yes       | No        | Standalone relay        |
-
-### Configuration
-
-| Variable                | Default      | Description                                               |
-| ----------------------- | ------------ | --------------------------------------------------------- |
-| `FIGMA_PILOT_CHANNEL`   |              | Plugin channel for canvas commands                        |
-| `FIGMA_WS_PORT`         | `3846`       | WebSocket port                                            |
-| `FIGMA_WS_HOST`         | `localhost`  | WebSocket host                                            |
-| `FIGMA_REQUEST_TIMEOUT` | `30000`      | Request timeout (ms)                                      |
-| `FIGMA_PILOT_MODE`      | `read-write` | Tool mode: `read-write` / `write-only` (omits read tools) |
-| `FIGMA_RUN_MODE`        | `all`        | Run mode: `all` / `mcp` / `ws`                            |
-
-## Troubleshooting
-
-Run `bun run src/cli.ts doctor` from a source checkout to check Bun, the local plugin build, and port availability.
-
-| Symptom                                            | Cause and fix                                                                                                               |
-| -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `Not connected to Figma. Use pilot_connect first.` | The server is running but no channel is joined. Run the plugin and call `pilot_connect` with its channel name.              |
-| `No Figma plugin connected to this channel.`       | The plugin is disconnected or the channel name does not match. Connect the plugin and copy the current channel from its UI. |
-| `Port 3846 is already in use.`                     | Another instance is running, or a previous one did not exit. Stop it, or set `FIGMA_WS_PORT`.                               |
-| `Figma plugin disconnected.`                       | The plugin was closed or Figma crashed mid-command. Re-open the plugin and reconnect.                                       |
-| Agent has no read tools                            | `FIGMA_PILOT_MODE` is set to `write-only`. Unset it, or set it to `read-write`.                                             |
-| Plugin missing in Figma                            | Import the manifest from the release archive or the local `dist/plugin/` build.                                             |
-| `figma-pilot requires the Bun runtime`             | You ran it under Node.js. Install Bun and use `bunx --package figma-pilot-mcp figma-pilot`, not `npx`.                      |
-| Commands time out after 30s                        | The document may be very large. Raise `FIGMA_REQUEST_TIMEOUT`, or narrow the operation to fewer nodes.                      |
 
 ## Available Tools
 
